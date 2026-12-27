@@ -1,0 +1,1580 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MeshKit AI · 重命名与分组（Geometry 3D 工作台）</title>
+<style>
+  :root{
+    --bg:#0e1319; --panel:#161d26; --panel2:#1d2633; --line:#27313f;
+    --fg:#e6edf3; --muted:#8b98a8; --accent:#2f81f7; --ok:#2ea043;
+    --warn:#d29922; --err:#f85149; --r:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+
+  header{display:flex;align-items:center;gap:12px;padding:10px 18px;
+         border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:30;flex-wrap:wrap}
+  header h1{margin:0;font-size:15.5px;font-weight:700;letter-spacing:.2px;white-space:nowrap}
+  .mk-nav{display:inline-flex;align-items:center;gap:2px;background:#0b1017;
+          border:1px solid var(--line);border-radius:8px;padding:3px;flex-shrink:0}
+  .mk-nav a{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:6px;
+            font-size:12.5px;color:#8fa3bd;text-decoration:none;font-weight:500;white-space:nowrap;
+            transition:background .12s,color .12s}
+  .mk-nav a:hover{color:#e6edf3;background:rgba(255,255,255,.05)}
+  .mk-nav a.active{background:#2f81f7;color:#fff;font-weight:600;box-shadow:0 1px 6px rgba(47,129,247,.35)}
+  .mk-nav .nav-step{display:inline-flex;align-items:center;justify-content:center;
+                    width:16px;height:16px;border-radius:999px;font-size:10.5px;font-weight:700;
+                    background:rgba(255,255,255,.08);color:inherit}
+  .mk-nav a.active .nav-step{background:rgba(255,255,255,.22);color:#fff}
+
+  .mode-sw{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel2)}
+  .mode-sw button{border:none;background:transparent;color:var(--muted);padding:4px 10px;font-size:12px;cursor:pointer;font-weight:500}
+  .mode-sw button.active{background:#1f4b8f;color:#fff}
+  .mode-sw button.active.tank{background:#0e7490;color:#fff}
+
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+        background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.off{background:var(--err)}
+  .spacer{flex:1}
+
+  .btn{background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+       padding:6px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;
+       display:inline-flex;align-items:center;gap:5px;white-space:nowrap;text-decoration:none}
+  .btn:hover:not(:disabled){border-color:var(--accent);background:#243244}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.primary:hover:not(:disabled){background:#3b8bff}
+  .btn.ok{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:600}
+  .btn.warn{background:#523a12;border-color:#8a621c;color:#ffd48a}
+  .btn.danger{background:#4f1c1c;border-color:#7d2929;color:#ffb4b4}
+  .btn.sm{padding:4px 9px;font-size:12px}
+  .btn.xs{padding:2px 7px;font-size:11px;border-radius:5px}
+
+  main{display:grid;grid-template-columns:minmax(480px,46%) minmax(460px,54%);
+       gap:14px;padding:14px 18px 26px;max-width:1920px;margin:0 auto;align-items:start}
+  @media (max-width:1180px){main{grid-template-columns:1fr}}
+  .col-left{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .col-right{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .sticky-col{position:sticky;top:64px}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+           margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #1f2835}
+  .card-title{font-size:13.5px;font-weight:700;color:#dce8f6;display:flex;align-items:center;gap:6px}
+  .muted{color:var(--muted);font-size:12px}
+
+  input[type=text],select{
+    background:#0e141c;color:var(--fg);border:1px solid var(--line);border-radius:6px;
+    padding:4px 8px;font-size:12.5px}
+
+  /* 3D 视口 */
+  .v3d-bar{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+  .v3d-bar .btn.active-mode{background:#1b3b66;border-color:#3a7bd5;color:#cbe5ff;font-weight:600}
+  .v3d-sep{width:1px;height:18px;background:var(--line);margin:0 2px}
+  .chk-lbl{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#b8c7d9;cursor:pointer;user-select:none}
+  .chk-lbl input{margin:0;accent-color:var(--accent)}
+  .v3d-stage{position:relative;width:100%;height:500px;border-radius:8px;overflow:hidden;
+             border:1px solid #263447;
+             background:radial-gradient(ellipse at 50% 40%, #1c293a 0%, #0d141d 100%);
+             cursor:grab;user-select:none}
+  .v3d-stage:active{cursor:grabbing}
+  .v3d-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #c3d2d{pointer-events:none}
+  .v3d-hud{position:absolute;left:10px;bottom:8px;font-size:11px;color:#a9bfd6;
+           background:rgba(10,16,24,.76);padding:4px 9px;border-radius:6px;border:1px solid #243346;pointer-events:none}
+  .v3d-legend{position:absolute;left:10px;top:8px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none;
+              background:rgba(10,16,24,.76);padding:4px 9px;border-radius:6px;border:1px solid #243346;font-size:11px;color:#c7d8ea}
+  .v3d-legend span{display:inline-flex;align-items:center;gap:4px}
+  .v3d-legend i.sw{display:inline-block;width:9px;height:9px;border-radius:2px}
+  .v3d-triad-lbl{position:absolute;right:12px;bottom:10px;font-size:10.5px;color:#8fa6bf;pointer-events:none}
+  .v3d-loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+               gap:10px;background:rgba(11,17,24,.82);color:#cce3ff;font-size:13px;z-index:5}
+  .v3d-loading[hidden]{display:none !important}
+
+  .insp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .insp-box{background:#111720;border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+  .insp-box.hi{border-left:3px solid #ff9f1c}
+  .insp-box.body{border-left:3px solid #ff5252}
+  .insp-box .k{font-size:11px;color:var(--muted)}
+  .insp-box .v{font-size:13px;font-weight:600;margin-top:2px;word-break:break-all}
+
+  /* KPIs */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+  .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .kpi .k{font-size:11px;color:var(--muted)}
+  .kpi .v{font-size:19px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+  .kpi.ok .v{color:#7ee2a8}
+  .kpi.warn .v{color:#ffd48a}
+  .kpi.info .v{color:#7dd3fc}
+
+  .step-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .step-actions .btn{padding:8px 14px;font-size:13px}
+
+  .tool-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+
+  /* 分组清单 */
+  .grp-list{max-height:calc(100vh - 360px);min-height:340px;overflow:auto;padding-right:3px}
+  .grp-card{margin-bottom:6px;border:1px solid var(--line);border-radius:8px;background:#131a23;overflow:hidden;transition:border-color .12s}
+  .grp-card.selected{border-color:#ff9f1c;box-shadow:0 0 0 1px rgba(255,159,28,.35)}
+  .grp-hd{display:flex;align-items:center;gap:7px;padding:7px 10px;background:#19222e;cursor:pointer;user-select:none}
+  .grp-hd:hover{background:#1f2b3a}
+  .grp-sw{width:11px;height:11px;border-radius:3px;flex-shrink:0;border:1px solid rgba(255,255,255,.25)}
+  .grp-name{flex:1;font-size:13px;font-weight:600;color:#b8dbff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .grp-cnt{font-size:11px;padding:1px 7px;border-radius:999px;background:#0e151f;border:1px solid var(--line);color:#b7c9dc;font-variant-numeric:tabular-nums}
+  .grp-card.priority .grp-name{color:#ffd48a}
+
+  .body-rows{border-top:1px solid #1e2836}
+  .body-row{display:flex;align-items:center;gap:8px;padding:5px 10px 5px 24px;
+            border-bottom:1px solid #1a2330;cursor:pointer;transition:background .1s}
+  .body-row:last-child{border-bottom:none}
+  .body-row:hover{background:#1b2635}
+  .body-row.selected{background:#243955;box-shadow:inset 3px 0 0 #ff5252}
+  .body-nm{flex:1;font-size:12px;color:#d2dfec;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10.5px;white-space:nowrap}
+  .tag.info{background:#123a4a;color:#9fd2ff}
+  .tag.warn{background:#4a3510;color:#ffd48a}
+  .tag.ok{background:#163825;color:#8ff0b8}
+  .move-sel{font-size:11.5px;background:#0e141c;border:1px solid #2d3c50;color:#a9bfd6;
+            border-radius:5px;padding:2px 6px;max-width:130px;cursor:pointer}
+  .mat-sel{font-size:11.5px;background:#0e141c;border:1px solid #2d3c50;color:#9fd2ff;
+           border-radius:5px;padding:2px 6px;max-width:136px;cursor:pointer}
+  .mat-sel.unset{color:#ffd48a;border-color:#785a22}
+  .mat-sel.mixed{color:#c4b5fd;border-color:#5b4b8a}
+  .mat-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;
+           padding:6px 9px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+  /* 前置 Engineering Data 材料库卡片 */
+  .ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:7px;margin-bottom:10px}
+  .ed-chip{display:flex;align-items:center;gap:6px;padding:6px 9px;border-radius:8px;
+           background:var(--panel2);border:1px solid var(--line);transition:border-color .12s}
+  .ed-chip:hover{border-color:var(--accent)}
+  .ed-chip.in-proj{border-left:3px solid var(--ok)}
+  .ed-chip-info{flex:1;min-width:0;cursor:pointer}
+  .ed-chip-nm{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ed-chip-meta{font-size:11px;color:var(--muted);font-family:Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ed-form{display:grid;grid-template-columns:1.35fr repeat(5,1fr);gap:6px;align-items:end;
+           padding:9px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line)}
+  @media (max-width:1360px){.ed-form{grid-template-columns:repeat(3,1fr)}}
+  .ed-field{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .ed-field label{font-size:11px;color:var(--muted);white-space:nowrap}
+  .ed-field input{width:100%;min-width:0;padding:4px 7px;font-size:12px}
+  .ed-form-act{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+
+  .log-box{background:#0b1017;border:1px solid var(--line);border-radius:7px;padding:7px 10px;
+           font-family:Consolas,monospace;font-size:11.5px;color:#9eb3c9;max-height:110px;overflow:auto;line-height:1.45}
+
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid #ffffff40;
+        border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #jobBanner{display:flex;align-items:center;gap:8px;padding:8px 11px;margin-bottom:10px;
+             border-radius:8px;background:#132133;border:1px solid #2b5485;color:#b8dcff;font-size:12.5px}
+  #jobBanner[hidden]{display:none !important}
+  #toast{position:fixed;right:20px;bottom:20px;background:#1f6feb;color:#fff;padding:9px 15px;
+         border-radius:8px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.45);
+         opacity:0;pointer-events:none;transition:opacity .2s;z-index:999}
+  #toast.show{opacity:1}
+</style>
+<link rel="stylesheet" href="/static/meshkit-theme.css?v=macos4">
+<script src="/static/mk-icons.js?v=3" defer></script>
+<script src="/static/ai-bridge.js?v=macos2" defer></script>
+<script src="/static/ai-float.js?v=4" defer></script>
+</head>
+<body>
+
+<header>
+  <h1>MeshKit AI</h1>
+  <nav class="mk-nav" aria-label="模块切换">
+    <a href="/scdm"><span class="nav-step">1</span>模型体检</a>
+    <a href="/organize" class="active"><span class="nav-step">2</span>重命名分组</a>
+    <a href="/contacts"><span class="nav-step">3</span>接触关系</a>
+    <a href="/"><span class="nav-step">4</span>网格划分</a>
+    <a href="/solve"><span class="nav-step">5</span>求解监控</a>
+    <a href="/fluent"><span class="nav-step">6</span>Fluent 设置</a>
+    <a href="/report"><span class="nav-step">7</span>截图报告</a>
+  </nav>
+  <div class="mode-sw" id="modeSw" title="切换工作模式：集装箱与单储罐的识别规则完全隔离">
+    <button id="btnModeContainer" class="active" onclick="switchMode('container')">集装箱</button>
+    <button id="btnModeTank" onclick="switchMode('tank')">单储罐</button>
+  </div>
+  <span class="pill" id="mechPill"><span class="dot" id="mechDot"></span><span id="mechTxt">检测 Mechanical…</span></span>
+  <select id="agentSel" title="选择要控制的 Mechanical 实例" style="max-width:250px"></select>
+  <button class="btn sm" id="btnConnect" onclick="connectSelected()">连接</button>
+  <span class="spacer"></span>
+  <button class="btn sm" id="btnRefreshGeom" style="border-color:#2b6cb0;color:#9fd2ff" onclick="refreshGeometry()"
+          title="从源 CAD / SpaceClaim 刷新更新几何模型，刷新后自动保持 mm 单位">🔄 更新模型</button>
+  <button class="btn sm" id="btnReload3d" onclick="loadMech3D(true)" title="从 Mechanical 重新提取最新 3D 几何面片">刷新 3D</button>
+  <span class="pill" id="verTag">v—</span>
+</header>
+
+<main>
+  <!-- 左列：3D 实时分组预览与定位 -->
+  <div class="col-left sticky-col">
+    <section class="card" style="padding:10px 12px">
+      <div class="v3d-bar">
+        <button class="btn xs active-mode" data-vmode="solid" onclick="setViewMode('solid')">💎 实体</button>
+        <button class="btn xs" data-vmode="xray" onclick="setViewMode('xray')">👻 透视</button>
+        <button class="btn xs" data-vmode="wire" onclick="setViewMode('wire')">🔲 线框</button>
+        <span class="v3d-sep"></span>
+        <button class="btn xs" onclick="setPreset('iso')">轴测</button>
+        <button class="btn xs" onclick="setPreset('front')">正视</button>
+        <button class="btn xs" onclick="setPreset('side')">侧视</button>
+        <button class="btn xs" onclick="setPreset('top')">俯视</button>
+        <button class="btn xs" onclick="resetCamera()">🎯 全览</button>
+        <span class="spacer"></span>
+        <label class="chk-lbl" title="全览模式下用不同颜色区分每个分组，一眼核对整体分组是否正确">
+          <input type="checkbox" id="chkColorGroups" checked onchange="render3D()"> 按组配色
+        </label>
+        <label class="chk-lbl" title="点击右侧分组或零件时自动拉近 3D 镜头">
+          <input type="checkbox" id="chkAutoFocus" checked> 自动聚焦
+        </label>
+        <label class="chk-lbl" title="隐藏其余未选中的零件，仅显示当前选中组或零件">
+          <input type="checkbox" id="chkIsolate" onchange="render3D()"> 仅看选中
+        </label>
+        <label class="chk-lbl" title="点击具体零件时同步在 Mechanical 模型树与视口中高亮选中">
+          <input type="checkbox" id="chkSyncMech" checked> 同步 Mechanical
+        </label>
+      </div>
+
+      <div class="v3d-stage" id="c3dStage">
+        <canvas id="c3dGL"></canvas>
+        <canvas id="c3d2d"></canvas>
+        <div class="v3d-legend">
+          <span><i class="sw" style="background:#ff5252"></i>当前选中零件</span>
+          <span><i class="sw" style="background:#ff9f1c"></i>当前选中分组</span>
+          <span><i class="sw" style="background:#2dd4bf"></i>同组其余零件</span>
+        </div>
+        <div class="v3d-hud" id="v3dHud">等待连接 Mechanical 并加载 3D 模型…</div>
+        <div class="v3d-triad-lbl"><span style="color:#ff6b6b">X</span> <span style="color:#5ee68a">Y</span> <span style="color:#59a8ff">Z</span></div>
+        <div class="v3d-loading" id="v3dLoading"><span class="spin"></span><span id="v3dLoadTxt">正在从 Mechanical 提取 3D 几何模型…</span></div>
+      </div>
+    </section>
+
+    <section class="card" id="inspectorCard">
+      <div class="card-hd" style="margin-bottom:7px;padding-bottom:6px">
+        <div class="card-title" id="inspTitle">当前定位：全览模式（按组配色显示全部零件）</div>
+        <button class="btn xs" id="btnClearSel" hidden onclick="clearSelection()">✖ 返回全览</button>
+      </div>
+      <div id="inspBody" class="muted" style="font-size:12px;line-height:1.65">
+        • 点击右侧任意 <b>分组标题</b>：3D 视口以 <b style="color:#ff9f1c">橙色</b> 高亮该分组下全部零件，快速核对是否混入错分部件。<br>
+        • 展开分组并点击具体 <b>零件名</b>：3D 视口以 <b style="color:#ff5252">红色</b> 标出该零件，同时支持同步定位 Mechanical 并一键调整到正确分组。<br>
+        • 确认分组无误后，点 <b>② Geometry 重命名+分组</b> 写入 Mechanical 模型树，后续「接触关系」与「网格划分」即可直接按清晰名称定位。
+      </div>
+    </section>
+  </div>
+
+  <!-- 右列：前置 Engineering Data 材料准备 + Geometry 重命名与分组工作台 -->
+  <div class="col-right">
+    <section class="card" id="edMatCard">
+      <div class="card-hd" style="margin-bottom:8px;padding-bottom:7px">
+        <div class="card-title">
+          ① Workbench 材料准备（Engineering Data）
+          <span class="muted" id="edMatStat" style="font-weight:400">加载中…</span>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+          <button class="btn xs" id="btnEdImport" onclick="importMechMaterials()" title="读取当前 Mechanical 工程里已有材料的物性参数并存入常用材料库">📥 从当前工程收藏</button>
+          <button class="btn xs primary" id="btnEdAddAll" onclick="addAllMissingLibMaterials()" title="将常用库中尚未加入当前 Workbench 工程的材料一键全部写入">⚡ 一键添加未导入</button>
+          <button class="btn xs" id="btnEdToggle" onclick="toggleEdBody()">收起</button>
+        </div>
+      </div>
+
+      <div id="edMatBody">
+        <div class="muted" style="font-size:11.5px;margin-bottom:6px">
+          常用材料库（每次新增都会自动保存，下次直接点「＋添加」即可写入当前 Workbench Engineering Data 并同步到下方赋材列表；点击材料卡片可回填参数编辑）：
+        </div>
+        <div class="ed-grid" id="edLibGrid">
+          <div class="muted" style="padding:10px">正在加载常用材料库…</div>
+        </div>
+
+        <div class="ed-form">
+          <div class="ed-field">
+            <label>新材料名称 *</label>
+            <input type="text" id="edName" placeholder="如 Q355B / PE / SUS304">
+          </div>
+          <div class="ed-field">
+            <label>密度 (kg/m³) *</label>
+            <input type="number" id="edDensity" step="any" placeholder="7850">
+          </div>
+          <div class="ed-field">
+            <label>弹性模量 (MPa) *</label>
+            <input type="number" id="edYoungs" step="any" placeholder="206000">
+          </div>
+          <div class="ed-field">
+            <label>泊松比 *</label>
+            <input type="number" id="edPoisson" step="0.01" placeholder="0.30">
+          </div>
+          <div class="ed-field">
+            <label>屈服强度 (MPa)</label>
+            <input type="number" id="edYield" step="any" placeholder="选填 如 355">
+          </div>
+          <div class="ed-field">
+            <label>抗拉强度 (MPa)</label>
+            <input type="number" id="edUltimate" step="any" placeholder="选填 如 470">
+          </div>
+        </div>
+        <div class="ed-form-act">
+          <button class="btn sm primary" id="btnEdAddOne" onclick="submitNewWbMaterial(true)">＋ 添加到 Workbench 并自动保存</button>
+          <button class="btn sm" onclick="submitNewWbMaterial(false)" title="仅存到本地常用材料库，暂不写入当前工程">仅存常用库</button>
+          <label class="chk-lbl" style="margin-left:4px" title="若当前工程已存在同名材料，勾选后将覆盖更新其参数">
+            <input type="checkbox" id="chkEdOverwrite"> 同名覆盖更新
+          </label>
+          <span class="spacer"></span>
+          <span class="muted" id="edOpHint" style="font-size:11.5px"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title">
+          ② Geometry 全局重命名、分组与赋材
+          <span class="muted" id="scanSum" style="font-weight:400"></span>
+        </div>
+        <span class="muted" id="modeHint">集装箱模式：按几何特征 + 模型记忆自动识别部位</span>
+      </div>
+
+      <div id="jobBanner" hidden>
+        <span class="spin"></span>
+        <span id="jobTxt" style="flex:1">正在执行…</span>
+        <button class="btn xs" onclick="forceUnbusy()">解除忙碌</button>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi info"><div class="k">总几何体</div><div class="v" id="kpiBodies">—</div></div>
+        <div class="kpi ok"><div class="k">已识别分组</div><div class="v" id="kpiGroups">—</div></div>
+        <div class="kpi warn"><div class="k">未分组 / 其他</div><div class="v" id="kpiOther">—</div></div>
+        <div class="kpi"><div class="k">中面壳体</div><div class="v" id="kpiShells">—</div></div>
+      </div>
+
+      <div class="step-actions">
+        <button class="btn primary" id="btnScan" onclick="runScan()" style="flex:1">① 扫描模型并识别部位</button>
+        <button class="btn ok" id="btnScanApply" onclick="applyScan()" style="flex:1"
+                title="在 Mechanical 的 Geometry 树里：按分组重命名全部体（如 横梁_01…）并建立分组文件夹（不动 Mesh）">
+          ② Geometry 重命名 + 分组
+        </button>
+        <button class="btn warn" id="btnUngroup" onclick="ungroupAll()"
+                title="解散 Geometry 里的所有分组文件夹，体全部保留">
+          ③ 取消全部分组
+        </button>
+      </div>
+
+      <div class="tool-bar">
+        <button class="btn sm" onclick="newGroup()">＋ 新建分组</button>
+        <button class="btn sm" onclick="restoreGroup()" title="还原最近一次删除的分组">↺ 撤销删除</button>
+        <button class="btn sm" onclick="toggleAllGroups(true)">展开全部</button>
+        <button class="btn sm" onclick="toggleAllGroups(false)">折叠全部</button>
+        <span class="spacer"></span>
+        <input type="text" id="searchInp" placeholder="搜分组名或零件名…" style="width:200px" oninput="renderGroups()">
+      </div>
+
+      <div class="mat-bar" id="matBar">
+        <span style="font-weight:600">材料库</span>
+        <span class="muted" id="matLibHint">读取中…</span>
+        <select id="batchMatSel" class="mat-sel" style="max-width:170px" title="选择用于批量赋值的 Engineering Data 材料">
+          <option value="">等待加载材料…</option>
+        </select>
+        <button class="btn xs primary" id="btnApplyUnsetMat" onclick="applyMaterialToUnset()" title="一键将全部尚未赋材的零件设为左侧所选材料">一键赋予未赋材件</button>
+        <button class="btn xs" id="btnApplyAllMat" onclick="applyMaterialToAll()" title="一键将模型全部零部件统一设为左侧所选材料">赋予全部零件</button>
+        <span class="spacer"></span>
+        <button class="btn xs" onclick="refreshMaterials(true)" title="重新从 Mechanical 工程读取最新 Engineering Data 材料库">🔄 刷新材料</button>
+      </div>
+
+      <div class="grp-list" id="scanList">
+        <div class="muted" style="padding:26px;text-align:center">正在加载模型识别结果…</div>
+      </div>
+    </section>
+
+    <section class="card" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <span style="font-size:12px;font-weight:600;color:#b8c7d9">操作日志</span>
+        <button class="btn xs" onclick="$('logBox').textContent=''">清空</button>
+      </div>
+      <div class="log-box" id="logBox">等待扫描 Mechanical 模型…</div>
+    </section>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function jq(v){ return esc(JSON.stringify(v)); }
+function toast(msg, ms=2800){
+  const t = $('toast'); if(!t) return;
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('show'), ms);
+}
+function log(msg){
+  const b = $('logBox'); if(!b) return;
+  const ts = new Date().toTimeString().slice(0,8);
+  b.textContent = `[${ts}] ${msg}\n` + b.textContent;
+}
+async function api(url, opt){
+  const ctrl = new AbortController();
+  const ms = (opt && opt._timeoutMs) || 300000;
+  const tm = setTimeout(() => ctrl.abort(), ms);
+  try{
+    const r = await fetch(url, Object.assign({headers:{'Content-Type':'application/json'}, signal: ctrl.signal}, opt||{}));
+    return await r.json();
+  }catch(e){
+    return {ok: false, error: e.name === 'AbortError' ? '请求超时' : String(e)};
+  }finally{ clearTimeout(tm); }
+}
+
+/* ==================== WebGL 3D 视口（与接触关系页同源高清渲染） ==================== */
+class OrgGLViewer {
+  constructor(canvas){
+    this.canvas = canvas;
+    this.gl = canvas.getContext('webgl', {antialias:true, alpha:true, preserveDrawingBuffer:false});
+    this.ok = false; this.mesh = null;
+    if(!this.gl) return;
+    const gl = this.gl;
+    if(!gl.getExtension('OES_element_index_uint')) return;
+    this._initShaders();
+    if(!this.shadedProg || !this.edgeProg) return;
+    this.posBuf = gl.createBuffer();
+    this.nrmBuf = gl.createBuffer();
+    this.triBuf = gl.createBuffer();
+    this.edgePosBuf = gl.createBuffer();
+    this.ok = true;
+  }
+  _compile(type, src){
+    const gl = this.gl, s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ gl.deleteShader(s); return null; }
+    return s;
+  }
+  _link(vs, fs){
+    const gl = this.gl, v = this._compile(gl.VERTEX_SHADER, vs), f = this._compile(gl.FRAGMENT_SHADER, fs);
+    if(!v || !f) return null;
+    const p = gl.createProgram();
+    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+    gl.deleteShader(v); gl.deleteShader(f);
+    if(!gl.getProgramParameter(p, gl.LINK_STATUS)){ gl.deleteProgram(p); return null; }
+    return p;
+  }
+  _initShaders(){
+    const gl = this.gl;
+    this.shadedProg = this._link(`
+      attribute vec3 aPos; attribute vec3 aNorm;
+      uniform mat4 uMVP; uniform mat3 uViewMat;
+      varying vec3 vNorm;
+      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); vNorm = uViewMat * aNorm; }
+    `, `
+      precision mediump float;
+      varying vec3 vNorm;
+      uniform vec3 uColor; uniform float uAlpha; uniform float uBoost;
+      void main(){
+        vec3 N = normalize(vNorm);
+        if(!gl_FrontFacing) N = -N;
+        vec3 V = vec3(0.0, 0.0, 1.0);
+        vec3 L1 = normalize(vec3(0.52, 0.72, 0.46));
+        vec3 L2 = normalize(vec3(-0.68, -0.22, 0.36));
+        vec3 L3 = normalize(vec3(0.05, 0.35, -0.93));
+        float d1 = max(dot(N, L1), 0.0), d2 = max(dot(N, L2), 0.0), d3 = max(dot(N, L3), 0.0);
+        float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 32.0) * 0.25;
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 2.4) * 0.14;
+        float hemi = 0.25 + 0.10 * (N.y * 0.5 + 0.5);
+        vec3 col = uColor * (hemi + 0.58 * d1 + 0.22 * d2 + 0.12 * d3 + uBoost)
+                 + vec3(0.92, 0.96, 1.0) * spec + mix(uColor, vec3(0.78, 0.90, 1.0), 0.5) * rim;
+        gl_FragColor = vec4(col, uAlpha);
+      }
+    `);
+    this.edgeProg = this._link(`
+      attribute vec3 aPos; uniform mat4 uMVP;
+      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }
+    `, `
+      precision mediump float; uniform vec4 uEdgeColor;
+      void main(){ gl_FragColor = uEdgeColor; }
+    `);
+    if(this.shadedProg){
+      this.locS = {
+        aPos: gl.getAttribLocation(this.shadedProg, 'aPos'),
+        aNorm: gl.getAttribLocation(this.shadedProg, 'aNorm'),
+        uMVP: gl.getUniformLocation(this.shadedProg, 'uMVP'),
+        uViewMat: gl.getUniformLocation(this.shadedProg, 'uViewMat'),
+        uColor: gl.getUniformLocation(this.shadedProg, 'uColor'),
+        uAlpha: gl.getUniformLocation(this.shadedProg, 'uAlpha'),
+        uBoost: gl.getUniformLocation(this.shadedProg, 'uBoost'),
+      };
+    }
+    if(this.edgeProg){
+      this.locE = {
+        aPos: gl.getAttribLocation(this.edgeProg, 'aPos'),
+        uMVP: gl.getUniformLocation(this.edgeProg, 'uMVP'),
+        uEdgeColor: gl.getUniformLocation(this.edgeProg, 'uEdgeColor'),
+      };
+    }
+  }
+  setMesh(meshData){
+    if(!this.ok || !meshData) return;
+    const gl = this.gl; this.mesh = meshData;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.norm, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, meshData.tris, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.edgePos, gl.STATIC_DRAW);
+  }
+  _resize(){
+    const cv = this.canvas, rect = cv.getBoundingClientRect();
+    if(rect.width < 20 || rect.height < 20) return false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const tw = Math.round(rect.width * dpr), th = Math.round(rect.height * dpr);
+    if(cv.width !== tw || cv.height !== th){ cv.width = tw; cv.height = th; }
+    return true;
+  }
+  computeMatrices(cam, ob, W, H){
+    const cx = cam.target ? cam.target[0] : (ob.min[0] + ob.max[0]) * 0.5;
+    const cy = cam.target ? cam.target[1] : (ob.min[1] + ob.max[1]) * 0.5;
+    const cz = cam.target ? cam.target[2] : (ob.min[2] + ob.max[2]) * 0.5;
+    const span = Math.max(ob.max[0]-ob.min[0], ob.max[1]-ob.min[1], ob.max[2]-ob.min[2], 1.0);
+    const cyaw = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const rx0 = cyaw, rx1 = 0.0, rx2 = -syaw;
+    const ry0 = -syaw * sp, ry1 = cp, ry2 = -cyaw * sp;
+    const rz0 = syaw * cp, rz1 = sp, rz2 = cyaw * cp;
+    const aspect = W / Math.max(H, 1);
+    const halfH = (span * 0.62) / Math.max(cam.zoom || 1.0, 0.15);
+    const halfW = halfH * aspect;
+    const sx = 1.0 / halfW, sy = 1.0 / halfH, sz = -1.0 / (span * 5.0);
+    const dcx = rx0*cx + rx1*cy + rx2*cz, dcy = ry0*cx + ry1*cy + ry2*cz, dcz = rz0*cx + rz1*cy + rz2*cz;
+    const ox = -dcx * sx + (cam.panX || 0) * halfH * sx;
+    const oy = -dcy * sy + (cam.panY || 0) * halfH * sy;
+    const oz = -dcz * sz;
+    const mvp = new Float32Array([rx0*sx, ry0*sy, rz0*sz, 0, rx1*sx, ry1*sy, rz1*sz, 0, rx2*sx, ry2*sy, rz2*sz, 0, ox, oy, oz, 1]);
+    const vmat = new Float32Array([rx0, ry0, rz0, rx1, ry1, rz1, rx2, ry2, rz2]);
+    return { mvp, vmat, span, W, H, rx0, rx1, rx2, ry0, ry1, ry2, rz0, rz1, rz2 };
+  }
+  render(cam, classifyFn){
+    if(!this.ok || !this.mesh || !this._resize()) return null;
+    const gl = this.gl, W = this.canvas.width, H = this.canvas.height;
+    const hdr = this.mesh.header, bodies = hdr.bodies || [];
+    const ob = hdr.overall_bbox || {min:[0,0,0], max:[1000,1000,1000]};
+    const mats = this.computeMatrices(cam, ob, W, H);
+    const mode = cam.mode || 'solid';
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
+
+    const bgList = [], hlList = [];
+    for(const b of bodies){
+      const st = classifyFn ? classifyFn(b) : {visible:true, hl:false};
+      if(!st || !st.visible) continue;
+      if(st.hl) hlList.push({b, col: st.color, edge: st.edgeColor});
+      else bgList.push({b, col: st.color});
+    }
+    const bindShaded = () => {
+      gl.useProgram(this.shadedProg);
+      gl.uniformMatrix4fv(this.locS.uMVP, false, mats.mvp);
+      gl.uniformMatrix3fv(this.locS.uViewMat, false, mats.vmat);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf); gl.enableVertexAttribArray(this.locS.aPos); gl.vertexAttribPointer(this.locS.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf); gl.enableVertexAttribArray(this.locS.aNorm); gl.vertexAttribPointer(this.locS.aNorm, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf);
+    };
+    const bindEdges = () => {
+      gl.useProgram(this.edgeProg);
+      gl.uniformMatrix4fv(this.locE.uMVP, false, mats.mvp);
+      if(this.locS && this.locS.aNorm >= 0) gl.disableVertexAttribArray(this.locS.aNorm);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuf); gl.enableVertexAttribArray(this.locE.aPos); gl.vertexAttribPointer(this.locE.aPos, 3, gl.FLOAT, false, 0, 0);
+    };
+
+    const hasHL = hlList.length > 0;
+    if(mode === 'wire'){
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      bindEdges();
+      gl.uniform4f(this.locE.uEdgeColor, 0.09, 0.15, 0.25, hasHL ? 0.24 : 0.85);
+      for(const it of bgList) if(it.b.edge_count) gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      for(const it of hlList){
+        if(!it.b.edge_count) continue;
+        gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 1.0);
+        gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      }
+      return mats;
+    }
+
+    if(hasHL){
+      gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
+      bindShaded();
+      for(const it of hlList){
+        if(!it.b.tri_count) continue;
+        gl.uniform3f(this.locS.uColor, it.col[0], it.col[1], it.col[2]);
+        gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.16);
+        gl.drawElements(gl.TRIANGLES, it.b.tri_count*3, gl.UNSIGNED_INT, it.b.tri_start*12);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      bindEdges();
+      for(const it of hlList){
+        if(!it.b.edge_count) continue;
+        gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 0.98);
+        gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      }
+    }
+
+    const bgTranslucent = hasHL || mode === 'xray';
+    if(bgList.length){
+      if(bgTranslucent){
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+        bindShaded();
+        const alpha = hasHL ? 0.16 : 0.28;
+        for(const it of bgList){
+          if(!it.b.tri_count) continue;
+          const c = it.col || [it.b.is_shell ? 0.20 : 0.28, it.b.is_shell ? 0.42 : 0.34, it.b.is_shell ? 0.58 : 0.44];
+          gl.uniform3f(this.locS.uColor, c[0], c[1], c[2]);
+          gl.uniform1f(this.locS.uAlpha, alpha); gl.uniform1f(this.locS.uBoost, 0.0);
+          gl.drawElements(gl.TRIANGLES, it.b.tri_count*3, gl.UNSIGNED_INT, it.b.tri_start*12);
+        }
+        bindEdges();
+        gl.uniform4f(this.locE.uEdgeColor, 0.10, 0.16, 0.26, hasHL ? 0.28 : 0.56);
+        for(const it of bgList) if(it.b.edge_count) gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+        gl.depthMask(true);
+      }else{
+        gl.depthMask(true); gl.disable(gl.BLEND);
+        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
+        bindShaded();
+        for(const it of bgList){
+          if(!it.b.tri_count) continue;
+          const c = it.col || [it.b.is_shell ? 0.22 : 0.31, it.b.is_shell ? 0.44 : 0.37, it.b.is_shell ? 0.60 : 0.46];
+          gl.uniform3f(this.locS.uColor, c[0], c[1], c[2]);
+          gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.0);
+          gl.drawElements(gl.TRIANGLES, it.b.tri_count*3, gl.UNSIGNED_INT, it.b.tri_start*12);
+        }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        bindEdges();
+        gl.uniform4f(this.locE.uEdgeColor, 0.05, 0.08, 0.13, 0.85);
+        for(const it of bgList) if(it.b.edge_count) gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      }
+    }
+    return mats;
+  }
+}
+
+/* ==================== 状态与配色 ==================== */
+const PALETTE = [
+  '#4ea1f3','#34d399','#f59e0b','#a78bfa','#f472b6','#22d3ee','#fb7185','#84cc16',
+  '#38bdf8','#f97316','#c084fc','#2dd4bf','#eab308','#60a5fa','#4ade80','#fb923c',
+  '#818cf8','#e879f9','#14b8a6','#facc15'
+];
+function hexToRgb01(hex){
+  const n = parseInt(hex.slice(1), 16);
+  return [((n>>16)&255)/255, ((n>>8)&255)/255, (n&255)/255];
+}
+function groupColorHex(g){
+  if(g === '未分组' || g === '其他') return '#94a3b8';
+  let h = 0;
+  for(let i=0;i<g.length;i++) h = ((h<<5)-h + g.charCodeAt(i)) | 0;
+  return PALETTE[Math.abs(h) % PALETTE.length];
+}
+
+let GL_VIEW = null, MESH_DATA = null, MESH_BY_NAME = {};
+let APP_MODE = 'container';
+let SCAN = null, SCAN_GROUPS = {}, BODY_TO_GROUP = {};
+let AVAILABLE_MATERIALS = [], BODY_MATERIALS = {};
+let MATERIAL_LIBRARY = [];
+let OPEN_GROUPS = {};
+let SELECTED = null;  // {kind:'group', group} | {kind:'body', group, body}
+let INSTANCES = [], PICKED_PID = null;
+
+const CAM = {
+  yaw: -0.62, pitch: 0.38, zoom: 1.0, panX: 0.0, panY: 0.0,
+  target: null, mode: 'solid', drag: false, dragMode: 'orbit', lx: 0, ly: 0
+};
+
+function setBusy(on, text){
+  const b = $('jobBanner'), t = $('jobTxt');
+  if(b) b.hidden = !on;
+  if(t && text) t.textContent = text;
+  ['btnScan','btnScanApply','btnUngroup'].forEach(id => { const el = $(id); if(el) el.disabled = !!on; });
+}
+function forceUnbusy(){ setBusy(false); toast('已解除忙碌状态'); }
+
+/* ==================== 3D 加载与交互 ==================== */
+function parseMK3D(buf){
+  const u8 = new Uint8Array(buf);
+  if(u8.length < 16) throw new Error('3D 数据为空');
+  const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]);
+  if(magic !== 'MK3D') throw new Error('未知 3D 格式: ' + magic);
+  const dv = new DataView(buf);
+  const hdrLen = dv.getUint32(4, true);
+  const header = JSON.parse(new TextDecoder('utf-8').decode(new Uint8Array(buf, 8, hdrLen)));
+  let off = 8 + hdrLen;
+  const vc = header.vert_count || 0, tc = header.tri_count || 0, ec = header.edge_seg_count || 0;
+  const pos = new Float32Array(buf, off, vc * 3); off += vc * 12;
+  const norm = new Float32Array(buf, off, vc * 3); off += vc * 12;
+  const tris = new Uint32Array(buf, off, tc * 3); off += tc * 12;
+  const edgePos = new Float32Array(buf, off, ec * 6);
+  return { header, pos, norm, tris, edgePos };
+}
+
+async function loadMech3D(force){
+  const ld = $('v3dLoading'), lt = $('v3dLoadTxt');
+  if(ld) ld.hidden = false;
+  if(lt) lt.textContent = force ? '正在从 Mechanical 重新提取最新 3D 几何…' : '正在加载 Mechanical 3D 模型…';
+  try{
+    const resp = await fetch('/api/mech/mesh3d' + (force ? '?force=1' : ''));
+    if(!resp.ok){
+      let msg = '提取 3D 失败（请确认 Mechanical 已打开并连接）';
+      try{ const j = await resp.json(); if(j.error) msg = j.error; }catch(e){}
+      $('v3dHud').textContent = '⚠ ' + msg;
+      if(ld) ld.hidden = true;
+      return false;
+    }
+    MESH_DATA = parseMK3D(await resp.arrayBuffer());
+    MESH_BY_NAME = {};
+    let shCnt = 0;
+    for(const b of (MESH_DATA.header.bodies || [])){
+      MESH_BY_NAME[b.name] = b;
+      if(b.is_shell) shCnt++;
+    }
+    $('kpiShells').textContent = shCnt;
+    if(!GL_VIEW) GL_VIEW = new OrgGLViewer($('c3dGL'));
+    GL_VIEW.setMesh(MESH_DATA);
+    const h = MESH_DATA.header;
+    $('v3dHud').textContent = `3D 就绪：${h.body_count} 个体 · ${(h.tri_count/1000).toFixed(1)}k 面片（左键旋转 · 右键平移 · 滚轮缩放）`;
+    if(ld) ld.hidden = true;
+    render3D();
+    return true;
+  }catch(e){
+    $('v3dHud').textContent = '3D 加载异常：' + e;
+    if(ld) ld.hidden = true;
+    return false;
+  }
+}
+
+function unionBbs(bbs){
+  let u = null;
+  for(const b of bbs){
+    if(!b || b.length !== 6) continue;
+    if(!u) u = b.slice();
+    else{
+      u[0]=Math.min(u[0],b[0]); u[1]=Math.min(u[1],b[1]); u[2]=Math.min(u[2],b[2]);
+      u[3]=Math.max(u[3],b[3]); u[4]=Math.max(u[4],b[4]); u[5]=Math.max(u[5],b[5]);
+    }
+  }
+  return u;
+}
+function focusCameraOnBbox(bb){
+  if(!bb || !MESH_DATA) return;
+  const ob = MESH_DATA.header.overall_bbox;
+  const fullSpan = Math.max(ob.max[0]-ob.min[0], ob.max[1]-ob.min[1], ob.max[2]-ob.min[2], 1.0);
+  const subSpan = Math.max(bb[3]-bb[0], bb[4]-bb[1], bb[5]-bb[2], fullSpan * 0.08);
+  CAM.target = [(bb[0]+bb[3])*0.5, (bb[1]+bb[4])*0.5, (bb[2]+bb[5])*0.5];
+  CAM.panX = 0; CAM.panY = 0;
+  CAM.zoom = Math.max(1.15, Math.min(12.0, fullSpan / Math.max(subSpan * 1.85, 1.0)));
+}
+function resetCamera(){ CAM.target=null; CAM.panX=0; CAM.panY=0; CAM.zoom=1.0; CAM.yaw=-0.62; CAM.pitch=0.38; render3D(); }
+function setViewMode(m){
+  CAM.mode = m;
+  document.querySelectorAll('[data-vmode]').forEach(b => b.classList.toggle('active-mode', b.getAttribute('data-vmode')===m));
+  render3D();
+}
+function setPreset(p){
+  CAM.panX = 0; CAM.panY = 0;
+  if(p==='iso'){CAM.yaw=-0.62;CAM.pitch=0.38;} else if(p==='front'){CAM.yaw=0;CAM.pitch=0.05;}
+  else if(p==='side'){CAM.yaw=Math.PI/2;CAM.pitch=0.05;} else if(p==='top'){CAM.yaw=0;CAM.pitch=1.48;}
+  render3D();
+}
+
+function render3D(){
+  if(!GL_VIEW || !MESH_DATA) return;
+  const isolate = !!($('chkIsolate') && $('chkIsolate').checked);
+  const colorByGrp = !!($('chkColorGroups') && $('chkColorGroups').checked);
+  let redBody = null;
+  let grpSet = new Set();
+  if(SELECTED){
+    const members = SCAN_GROUPS[SELECTED.group] || [];
+    members.forEach(n => grpSet.add(n));
+    if(SELECTED.kind === 'body') redBody = SELECTED.body;
+  }
+  const hasSel = !!(redBody || grpSet.size);
+  const mats = GL_VIEW.render(CAM, b => {
+    if(redBody && b.name === redBody){
+      return {visible:true, hl:true, color:[0.90, 0.20, 0.22], edgeColor:[0.50, 0.05, 0.07]};
+    }
+    if(grpSet.has(b.name)){
+      return redBody
+        ? {visible:true, hl:true, color:[0.06, 0.64, 0.58], edgeColor:[0.02, 0.34, 0.32]}
+        : {visible:true, hl:true, color:[0.94, 0.50, 0.06], edgeColor:[0.52, 0.24, 0.01]};
+    }
+    if(hasSel && isolate) return {visible:false, hl:false};
+    if(!hasSel && colorByGrp){
+      const g = BODY_TO_GROUP[b.name];
+      if(g) return {visible:true, hl:false, color: hexToRgb01(groupColorHex(g))};
+    }
+    return {visible:true, hl:false};
+  });
+  drawTriad(mats);
+}
+
+function drawTriad(mats){
+  const cv = $('c3d2d'); if(!cv || !mats) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if(cv.width !== mats.W || cv.height !== mats.H){ cv.width = mats.W; cv.height = mats.H; }
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const tx = cv.width - 42*dpr, ty = cv.height - 46*dpr, tl = 24*dpr;
+  const axes = [
+    [mats.rx0, -mats.ry0, '#ff6b6b', 'X'],
+    [mats.rx1, -mats.ry1, '#5ee68a', 'Y'],
+    [mats.rx2, -mats.ry2, '#59a8ff', 'Z'],
+  ];
+  ctx.lineWidth = 2*dpr; ctx.font = `bold ${10*dpr}px sans-serif`;
+  for(const [ax, ay, col, lbl] of axes){
+    ctx.strokeStyle = col; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + ax*tl, ty + ay*tl); ctx.stroke();
+    ctx.fillText(lbl, tx + ax*(tl+8*dpr) - 3*dpr, ty + ay*(tl+8*dpr) + 3*dpr);
+  }
+}
+
+(function bind3D(){
+  const st = $('c3dStage');
+  st.addEventListener('contextmenu', e => e.preventDefault());
+  st.addEventListener('mousedown', e => {
+    CAM.drag = true; CAM.lx = e.clientX; CAM.ly = e.clientY;
+    CAM.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+  });
+  window.addEventListener('mouseup', () => { CAM.drag = false; });
+  window.addEventListener('mousemove', e => {
+    if(!CAM.drag) return;
+    const dx = e.clientX - CAM.lx, dy = e.clientY - CAM.ly;
+    CAM.lx = e.clientX; CAM.ly = e.clientY;
+    if(CAM.dragMode === 'orbit'){
+      CAM.yaw += dx * 0.008;
+      CAM.pitch = Math.max(-1.52, Math.min(1.52, CAM.pitch + dy * 0.008));
+    }else{
+      const sc = 1.6 / Math.max(st.clientHeight * CAM.zoom, 100);
+      CAM.panX += dx * sc; CAM.panY -= dy * sc;
+    }
+    render3D();
+  });
+  st.addEventListener('wheel', e => {
+    e.preventDefault();
+    CAM.zoom = Math.max(0.25, Math.min(25.0, CAM.zoom * (e.deltaY < 0 ? 1.14 : 0.88)));
+    render3D();
+  }, {passive:false});
+  window.addEventListener('resize', () => render3D());
+})();
+
+/* ==================== 模式与桥接状态 ==================== */
+function applyModeUI(mode){
+  APP_MODE = (mode === 'tank') ? 'tank' : 'container';
+  const isTank = APP_MODE === 'tank';
+  $('btnModeContainer').className = isTank ? '' : 'active';
+  $('btnModeTank').className = isTank ? 'active tank' : '';
+  $('modeHint').textContent = isTank
+    ? '单储罐模式：纯几何识别流体域 / 储罐主体 / 接管 / 支座'
+    : '集装箱模式：按几何特征 + 模型记忆自动识别部位';
+}
+async function switchMode(mode){
+  const r = await api('/api/mode', {method:'POST', body: JSON.stringify({mode})});
+  if(r && r.ok){
+    applyModeUI(r.mode || mode);
+    toast(`已切换至${mode==='tank'?'单储罐':'集装箱'}模式`);
+    await runScan();
+  }
+}
+async function loadMode(){
+  const r = await api('/api/mode');
+  if(r && r.mode) applyModeUI(r.mode);
+}
+
+async function checkPing(){
+  const r = await api('/api/ping');
+  const dot = $('mechDot'), txt = $('mechTxt'), vt = $('verTag');
+  if(r && r.ok){
+    dot.className = 'dot on';
+    txt.textContent = 'Mechanical 已连接' + (r.project ? ` · ${r.project}` : '');
+    if(vt) vt.textContent = 'v' + (r.version || '—');
+  }else{
+    dot.className = 'dot off';
+    txt.textContent = 'Mechanical 未连接';
+  }
+}
+
+async function loadAgents(){
+  const r = await api('/api/agents');
+  if(!r || !r.ok) return;
+  INSTANCES = r.instances || [];
+  const sel = $('agentSel'); if(!sel) return;
+  const cur = r.target_pid;
+  sel.innerHTML = INSTANCES.length
+    ? INSTANCES.map(x => `<option value="${x.pid}" ${x.pid===cur?'selected':''}>${esc(x.project || 'PID '+x.pid)}${x.connected?' ✓':''}</option>`).join('')
+    : '<option value="">未检测到 Mechanical 实例</option>';
+  PICKED_PID = cur || (INSTANCES[0] && INSTANCES[0].pid) || null;
+}
+async function connectSelected(){
+  const sel = $('agentSel');
+  const pid = parseInt(sel && sel.value, 10) || PICKED_PID;
+  if(!pid){ toast('未找到 Mechanical 实例'); return; }
+  const r = await api('/api/select_agent', {method:'POST', body: JSON.stringify({pid})});
+  if(r && r.ok){
+    toast('已切换并连接 Mechanical 实例');
+    await checkPing();
+    await loadMech3D(true);
+    await runScan();
+  }else toast('连接失败：' + ((r && r.error) || ''));
+}
+
+async function refreshGeometry(){
+  if(!confirm('从源 CAD / SpaceClaim 刷新 Mechanical 几何模型（Update Geometry from Source）？')) return;
+  setBusy(true, '正在刷新几何模型…');
+  const r = await api('/api/op', {method:'POST', _timeoutMs: 600000, body: JSON.stringify({op:'refresh_geometry', payload:{}})});
+  setBusy(false);
+  if(r && r.ok){
+    toast('模型已刷新，正在更新 3D 与识别结果…');
+    log(`更新模型完成：体 ${r.bodies_before||'?'}→${r.bodies_after||'?'}`);
+    await loadMech3D(true);
+    await runScan();
+  }else toast('更新模型失败：' + ((r && r.error) || ''));
+}
+
+/* ==================== 扫描、重命名与分组核心逻辑 ==================== */
+function rebuildBodyMap(){
+  BODY_TO_GROUP = {};
+  let total = 0;
+  for(const g of Object.keys(SCAN_GROUPS)){
+    for(const n of (SCAN_GROUPS[g] || [])){
+      BODY_TO_GROUP[n] = g;
+      total++;
+    }
+  }
+  const gNames = Object.keys(SCAN_GROUPS);
+  const otherCnt = (SCAN_GROUPS['未分组']||[]).length + (SCAN_GROUPS['其他']||[]).length;
+  $('kpiBodies').textContent = (SCAN && SCAN.total != null) ? SCAN.total : total;
+  $('kpiGroups').textContent = gNames.length;
+  $('kpiOther').textContent = otherCnt;
+  $('scanSum').textContent = gNames.length ? `（${total} 体 → ${gNames.length} 个分组）` : '';
+}
+
+async function runScan(){
+  const box = $('scanList');
+  box.innerHTML = '<div class="muted" style="padding:22px;text-align:center">正在按几何特征与模型记忆识别全部零部件…</div>';
+  setBusy(true, '正在扫描模型并识别部位…');
+  try{
+    const r = await api('/api/auto_scan');
+    if(!r || !r.ok){
+      box.innerHTML = `<div class="muted" style="padding:18px;color:#ffb4b4">${esc((r&&r.error)||'识别失败，请确认 Mechanical 已连接')}</div>`;
+      setBusy(false); return;
+    }
+    SCAN = r;
+    SCAN_GROUPS = r.groups || {};
+    if(Array.isArray(r.materials)) AVAILABLE_MATERIALS = r.materials;
+    if(r.body_materials && typeof r.body_materials === 'object') BODY_MATERIALS = r.body_materials;
+    updateMaterialBar();
+    rebuildBodyMap();
+    renderGroups();
+    render3D();
+    renderInspector();
+    log(`识别完成：${r.total} 体 → ${r.group_count} 个分组（可用材料 ${AVAILABLE_MATERIALS.length} 种）`);
+  }catch(e){
+    box.innerHTML = `<div class="muted" style="padding:18px;color:#ffb4b4">异常：${esc(e)}</div>`;
+  }
+  setBusy(false);
+}
+
+function sortedGroupNames(){
+  const PRIORITY = ['未分组', '其他'];
+  return Object.keys(SCAN_GROUPS).sort((a, b) => {
+    const ia = PRIORITY.indexOf(a), ib = PRIORITY.indexOf(b);
+    if(ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    return (SCAN_GROUPS[b]||[]).length - (SCAN_GROUPS[a]||[]).length;
+  });
+}
+
+function groupMaterialSummary(items){
+  const list = items || [];
+  if(!list.length) return { mode: 'none', value: '', label: '未赋材' };
+  const set = new Set();
+  for(const n of list){
+    set.add((BODY_MATERIALS[n] || '').trim());
+  }
+  if(set.size === 1){
+    const only = Array.from(set)[0];
+    return only ? { mode: 'single', value: only, label: only } : { mode: 'none', value: '', label: '未赋材' };
+  }
+  const nonEmpty = Array.from(set).filter(Boolean);
+  return { mode: 'mixed', value: '', label: `混材(${nonEmpty.length || set.size})` };
+}
+
+function buildMatOptionsHtml(curVal, placeholderLabel){
+  const mats = AVAILABLE_MATERIALS.slice();
+  if(curVal && !mats.some(m => m.toLowerCase() === curVal.toLowerCase())) mats.unshift(curVal);
+  let opts = `<option value="" ${!curVal ? 'selected' : ''}>${esc(placeholderLabel || '未赋材')}</option>`;
+  for(const m of mats){
+    const sel = (curVal && curVal.toLowerCase() === m.toLowerCase()) ? 'selected' : '';
+    opts += `<option value="${esc(m)}" ${sel}>${esc(m)}</option>`;
+  }
+  return opts;
+}
+
+/* ==================== 前置 Workbench Engineering Data 材料库管理 ==================== */
+function toggleEdBody(){
+  const b = $('edMatBody'), btn = $('btnEdToggle');
+  if(!b) return;
+  b.hidden = !b.hidden;
+  if(btn) btn.textContent = b.hidden ? '展开' : '收起';
+}
+
+function renderMaterialLibrary(){
+  const grid = $('edLibGrid'), stat = $('edMatStat'), btnAll = $('btnEdAddAll');
+  const mechSet = new Set((AVAILABLE_MATERIALS || []).map(x => String(x || '').trim().toLowerCase()));
+  const missingCnt = (MATERIAL_LIBRARY || []).filter(m => !mechSet.has(String(m.name || '').trim().toLowerCase())).length;
+  if(stat){
+    stat.textContent = `（当前工程 ${AVAILABLE_MATERIALS.length} 种 · 常用库 ${MATERIAL_LIBRARY.length} 种）`;
+  }
+  if(btnAll){
+    btnAll.textContent = missingCnt > 0 ? `⚡ 一键添加未导入 (${missingCnt})` : '⚡ 已全部导入工程';
+    btnAll.disabled = missingCnt === 0;
+  }
+  if(!grid) return;
+  if(!MATERIAL_LIBRARY.length){
+    grid.innerHTML = '<div class="muted" style="padding:10px">常用库为空，请在下方填写新材料参数添加，或点「从当前工程收藏」。</div>';
+    return;
+  }
+  grid.innerHTML = MATERIAL_LIBRARY.map(m => {
+    const inProj = mechSet.has(String(m.name || '').trim().toLowerCase());
+    const parts = [];
+    if(m.density != null) parts.push(`ρ=${m.density}`);
+    if(m.youngs_mpa != null) parts.push(`E=${m.youngs_mpa}`);
+    if(m.poisson != null) parts.push(`ν=${m.poisson}`);
+    if(m.yield_mpa != null) parts.push(`σy=${m.yield_mpa}`);
+    const meta = parts.join(' · ') || '基础定义';
+    const actBtn = inProj
+      ? `<span class="tag ok" title="当前 Workbench / Mechanical 工程已包含该材料">已在工程</span>`
+      : `<button class="btn xs primary" onclick="addLibMaterialToWb(${jq(m.name)})" title="一键将该材料写入当前 Workbench Engineering Data">＋添加</button>`;
+    return `<div class="ed-chip ${inProj?'in-proj':''}">` +
+      `<div class="ed-chip-info" onclick="fillEdForm(${jq(m.name)})" title="点击回填到下方表单查看或修改参数">` +
+        `<div class="ed-chip-nm">${esc(m.name)}</div>` +
+        `<div class="ed-chip-meta">${esc(meta)}</div>` +
+      `</div>` +
+      actBtn +
+      `<button class="btn xs" style="padding:2px 5px" onclick="deleteLibMaterial(${jq(m.name)})" title="从常用库删除">×</button>` +
+    `</div>`;
+  }).join('');
+}
+
+function fillEdForm(name){
+  const m = (MATERIAL_LIBRARY || []).find(x => x.name === name);
+  if(!m) return;
+  if($('edName')) $('edName').value = m.name || '';
+  if($('edDensity')) $('edDensity').value = m.density != null ? m.density : '';
+  if($('edYoungs')) $('edYoungs').value = m.youngs_mpa != null ? m.youngs_mpa : '';
+  if($('edPoisson')) $('edPoisson').value = m.poisson != null ? m.poisson : '';
+  if($('edYield')) $('edYield').value = m.yield_mpa != null ? m.yield_mpa : '';
+  if($('edUltimate')) $('edUltimate').value = m.ultimate_mpa != null ? m.ultimate_mpa : '';
+  if($('edOpHint')) $('edOpHint').textContent = `已载入「${m.name}」参数，可修改后写入或保存`;
+}
+
+async function loadMaterialLibrary(){
+  const r = await api('/api/material_library');
+  if(r && r.ok){
+    MATERIAL_LIBRARY = r.library || [];
+    if(Array.isArray(r.mech_materials) && r.mech_materials.length){
+      AVAILABLE_MATERIALS = r.mech_materials;
+      updateMaterialBar();
+    }
+    renderMaterialLibrary();
+  }
+}
+
+async function _pushMaterialsToWb(items, saveToLib, overwrite, label){
+  if(!items || !items.length) return;
+  setBusy(true, `正在向 Workbench Engineering Data 写入材料（${label}）…`);
+  if($('edOpHint')) $('edOpHint').textContent = '正在写入 Workbench 并刷新 Mechanical 材料库…';
+  const r = await api('/api/wb/add_materials', {
+    method: 'POST',
+    _timeoutMs: 120000,
+    body: JSON.stringify({ materials: items, save_to_library: !!saveToLib, overwrite: !!overwrite })
+  });
+  setBusy(false);
+  if(r && Array.isArray(r.library)) MATERIAL_LIBRARY = r.library;
+  if(r && Array.isArray(r.materials)) AVAILABLE_MATERIALS = r.materials;
+  if(r && r.body_materials && typeof r.body_materials === 'object') BODY_MATERIALS = r.body_materials;
+  updateMaterialBar();
+  renderMaterialLibrary();
+  renderGroups();
+  renderInspector();
+  if(r && r.ok){
+    const added = r.added || [], upd = r.updated || [], ex = r.existed || [];
+    const parts = [];
+    if(added.length) parts.push(`新增 ${added.join('、')}`);
+    if(upd.length) parts.push(`更新 ${upd.join('、')}`);
+    if(ex.length) parts.push(`已存在跳过 ${ex.join('、')}`);
+    const msg = `Engineering Data 写入完成：${parts.join('；') || '已同步'}` + (saveToLib ? '（已自动存入常用库）' : '');
+    if($('edOpHint')) $('edOpHint').textContent = msg;
+    log(msg);
+    toast(msg, 3800);
+  }else{
+    const err = (r && r.error) || '写入失败';
+    if($('edOpHint')) $('edOpHint').textContent = '失败：' + err;
+    log('Workbench 新增材料失败：' + err);
+    toast('新增材料失败：' + err, 4800);
+  }
+}
+
+async function addLibMaterialToWb(name){
+  const m = (MATERIAL_LIBRARY || []).find(x => x.name === name);
+  if(!m) return;
+  await _pushMaterialsToWb([m], false, false, m.name);
+}
+
+async function addAllMissingLibMaterials(){
+  const mechSet = new Set((AVAILABLE_MATERIALS || []).map(x => String(x || '').trim().toLowerCase()));
+  const missing = (MATERIAL_LIBRARY || []).filter(m => !mechSet.has(String(m.name || '').trim().toLowerCase()));
+  if(!missing.length){ toast('常用库中的材料已全部存在于当前工程'); return; }
+  await _pushMaterialsToWb(missing, false, false, `批量 ${missing.length} 种`);
+}
+
+async function submitNewWbMaterial(alsoPushWb){
+  const name = (($('edName') && $('edName').value) || '').trim();
+  const density = $('edDensity') && $('edDensity').value;
+  const youngs = $('edYoungs') && $('edYoungs').value;
+  const poisson = $('edPoisson') && $('edPoisson').value;
+  const yld = $('edYield') && $('edYield').value;
+  const ult = $('edUltimate') && $('edUltimate').value;
+  const overwrite = !!($('chkEdOverwrite') && $('chkEdOverwrite').checked);
+  if(!name){ toast('请填写材料名称'); $('edName') && $('edName').focus(); return; }
+  if(density === '' || youngs === '' || poisson === ''){
+    toast('请填写密度、弹性模量和泊松比');
+    return;
+  }
+  const item = {
+    name,
+    density: parseFloat(density),
+    youngs_mpa: parseFloat(youngs),
+    poisson: parseFloat(poisson),
+    yield_mpa: yld !== '' ? parseFloat(yld) : null,
+    ultimate_mpa: ult !== '' ? parseFloat(ult) : null,
+  };
+  if(!(item.density > 0) || !(item.youngs_mpa > 0) || !(item.poisson >= 0 && item.poisson < 0.5)){
+    toast('参数不合法：密度和弹性模量须 > 0，泊松比须在 [0, 0.5) 之间');
+    return;
+  }
+  if(!alsoPushWb){
+    const r = await api('/api/material_library/save', {method:'POST', body: JSON.stringify(item)});
+    if(r && r.ok){
+      MATERIAL_LIBRARY = r.library || MATERIAL_LIBRARY;
+      renderMaterialLibrary();
+      log(`已保存常用材料「${name}」（ρ=${item.density}, E=${item.youngs_mpa}MPa, ν=${item.poisson}）`);
+      toast(`已保存到常用材料库：${name}`);
+      if($('edOpHint')) $('edOpHint').textContent = `已保存「${name}」，下次可直接一键添加`;
+    }else toast('保存失败：' + ((r && r.error) || ''));
+    return;
+  }
+  await _pushMaterialsToWb([item], true, overwrite, name);
+}
+
+async function deleteLibMaterial(name){
+  if(!confirm(`从本地常用材料库移除「${name}」？（不影响已写入 Workbench 工程的材料）`)) return;
+  const r = await api('/api/material_library/delete', {method:'POST', body: JSON.stringify({name})});
+  if(r && r.ok){
+    MATERIAL_LIBRARY = r.library || [];
+    renderMaterialLibrary();
+    log(`已从常用材料库移除「${name}」`);
+    toast(`已移除「${name}」`);
+  }
+}
+
+async function importMechMaterials(){
+  setBusy(true, '正在从当前 Mechanical 工程读取材料物性…');
+  const r = await api('/api/material_library/import_from_mech', {method:'POST', body: '{}'});
+  setBusy(false);
+  if(r && r.ok){
+    MATERIAL_LIBRARY = r.library || MATERIAL_LIBRARY;
+    renderMaterialLibrary();
+    const imp = r.imported || [];
+    const msg = imp.length ? `已收藏当前工程材料：${imp.join('、')}` : '当前工程仅含默认 Structural Steel，无其他自定义材料';
+    log(msg);
+    toast(msg);
+  }else toast('收藏失败：' + ((r && r.error) || ''));
+}
+
+function updateMaterialBar(){
+  const sel = $('batchMatSel'), hint = $('matLibHint');
+  const prev = sel ? sel.value : '';
+  const unsetCnt = Object.keys(BODY_TO_GROUP).filter(n => !(BODY_MATERIALS[n] || '').trim()).length;
+  if(hint){
+    hint.textContent = AVAILABLE_MATERIALS.length
+      ? `${AVAILABLE_MATERIALS.length} 种可用 · ${unsetCnt} 体未赋材`
+      : '未读到材料（请确认 Mechanical 已连接）';
+  }
+  if(sel){
+    if(AVAILABLE_MATERIALS.length){
+      sel.innerHTML = AVAILABLE_MATERIALS.map(m => `<option value="${esc(m)}" ${m===prev?'selected':''}>${esc(m)}</option>`).join('');
+      if(!sel.value) sel.value = AVAILABLE_MATERIALS[0];
+    }else{
+      sel.innerHTML = '<option value="">无可用材料</option>';
+    }
+  }
+  const bUnset = $('btnApplyUnsetMat');
+  if(bUnset) bUnset.textContent = unsetCnt > 0 ? `一键赋予未赋材件 (${unsetCnt})` : '一键赋予未赋材件';
+  renderMaterialLibrary();
+}
+
+async function refreshMaterials(showToast){
+  const r = await api('/api/materials');
+  if(r && r.ok){
+    AVAILABLE_MATERIALS = r.materials || [];
+    BODY_MATERIALS = r.body_materials || {};
+    updateMaterialBar();
+    renderGroups();
+    renderInspector();
+    if(showToast){
+      toast(`已同步材料库（${AVAILABLE_MATERIALS.length} 种：${AVAILABLE_MATERIALS.join(' / ') || '无'}）`);
+      log(`刷新材料库：${AVAILABLE_MATERIALS.join('、') || '无'}`);
+    }
+  }else if(showToast){
+    toast('刷新材料库失败：' + ((r && r.error) || ''));
+  }
+}
+
+async function _commitMaterials(bodies, material, descLabel){
+  if(!material){ toast('请先选择目标材料'); return; }
+  if(!bodies || !bodies.length){ toast('没有需要修改材料的零件'); return; }
+  setBusy(true, `正在设置材料「${material}」（${bodies.length} 体）…`);
+  const r = await api('/api/set_materials', {
+    method: 'POST',
+    body: JSON.stringify({ bodies, material })
+  });
+  setBusy(false);
+  if(r && r.ok){
+    if(Array.isArray(r.materials)) AVAILABLE_MATERIALS = r.materials;
+    if(r.body_materials && typeof r.body_materials === 'object') BODY_MATERIALS = r.body_materials;
+    else bodies.forEach(n => { BODY_MATERIALS[n] = material; });
+    updateMaterialBar();
+    renderGroups();
+    renderInspector();
+    const failN = (r.failed || []).length;
+    log(`${descLabel} → 材料「${material}」：成功 ${r.updated || 0}/${bodies.length} 体${failN ? `（失败 ${failN}）` : ''}`);
+    toast(`已将 ${r.updated || 0} 个零件设为「${material}」`);
+  }else{
+    log(`设置材料失败：${(r && r.error) || ''}`);
+    toast('设置材料失败：' + ((r && r.error) || ''), 4500);
+    renderGroups();
+    renderInspector();
+  }
+}
+
+async function setGroupMaterial(groupName, material){
+  if(!material) return;
+  const items = SCAN_GROUPS[groupName] || [];
+  if(!items.length){ toast(`分组「${groupName}」当前为空`); renderGroups(); return; }
+  await _commitMaterials(items, material, `分组「${groupName}」`);
+}
+
+async function setBodyMaterial(bodyName, material){
+  if(!material) return;
+  await _commitMaterials([bodyName], material, `零件「${bodyName}」`);
+}
+
+async function applyMaterialToUnset(){
+  const mat = $('batchMatSel') && $('batchMatSel').value;
+  if(!mat){ toast('请先在左侧选择材料'); return; }
+  const targets = Object.keys(BODY_TO_GROUP).filter(n => !(BODY_MATERIALS[n] || '').trim());
+  if(!targets.length){ toast('当前全部零件均已赋材'); return; }
+  await _commitMaterials(targets, mat, '全部未赋材零件');
+}
+
+async function applyMaterialToAll(){
+  const mat = $('batchMatSel') && $('batchMatSel').value;
+  if(!mat){ toast('请先在左侧选择材料'); return; }
+  const targets = Object.keys(BODY_TO_GROUP);
+  if(!targets.length){ toast('当前没有零件'); return; }
+  if(!confirm(`将全部 ${targets.length} 个零件的材料统一设为「${mat}」？\n（之后仍可对特定分组如 PE 储罐单独修改材料）`)) return;
+  await _commitMaterials(targets, mat, '全部零件');
+}
+
+function renderGroups(){
+  const box = $('scanList');
+  const names = sortedGroupNames();
+  if(!names.length){
+    box.innerHTML = '<div class="muted" style="padding:22px;text-align:center">暂无识别结果，请点「① 扫描模型并识别部位」。</div>';
+    return;
+  }
+  const q = (($('searchInp') && $('searchInp').value) || '').trim().toLowerCase();
+  const html = names.map(g => {
+    const allItems = SCAN_GROUPS[g] || [];
+    const grpMatch = !q || g.toLowerCase().indexOf(q) >= 0;
+    const items = grpMatch ? allItems : allItems.filter(n => n.toLowerCase().indexOf(q) >= 0);
+    if(q && !grpMatch && !items.length) return '';
+    const open = q ? true : !!OPEN_GROUPS[g];
+    const isPriority = (g === '未分组' || g === '其他');
+    const isGrpSel = SELECTED && SELECTED.group === g && SELECTED.kind === 'group';
+    const sw = groupColorHex(g);
+    const moveOpts = names.filter(x => x !== g).map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    const rowsHtml = open ? `<div class="body-rows">` + (items.length ? items.map(n => {
+      const isBodySel = SELECTED && SELECTED.kind === 'body' && SELECTED.body === n;
+      const mb = MESH_BY_NAME[n];
+      const shTag = (mb && mb.is_shell) ? '<span class="tag info">壳体</span>' : '';
+      const curMat = (BODY_MATERIALS[n] || '').trim();
+      const matCls = curMat ? '' : ' unset';
+      return `<div class="body-row ${isBodySel?'selected':''}" onclick="selectBody(${jq(g)}, ${jq(n)})">` +
+        `<span class="body-nm" title="${esc(n)}">${esc(n)}</span>${shTag}` +
+        `<select class="mat-sel${matCls}" title="修改该零件在 Mechanical 中的材料" onclick="event.stopPropagation()" onchange="setBodyMaterial(${jq(n)}, this.value)">` +
+          buildMatOptionsHtml(curMat, '未赋材') +
+        `</select>` +
+        `<select class="move-sel" onclick="event.stopPropagation()" onchange="moveBody(${jq(n)}, this.value)">` +
+          `<option value="">移到…</option>${moveOpts}` +
+        `</select></div>`;
+    }).join('') : `<div class="muted" style="padding:8px 24px;font-size:11.5px">（空分组，可从其他分组移入零件）</div>`) + `</div>` : '';
+
+    const gMat = groupMaterialSummary(allItems);
+    const gMatCls = gMat.mode === 'none' ? ' unset' : (gMat.mode === 'mixed' ? ' mixed' : '');
+    const gMatPlaceholder = gMat.mode === 'mixed' ? gMat.label : '未赋材';
+
+    return `<div class="grp-card ${isPriority?'priority':''} ${isGrpSel?'selected':''}">` +
+      `<div class="grp-hd" onclick="selectGroup(${jq(g)}, true)">` +
+        `<span style="font-size:11px;color:#8fa3bd;width:12px" onclick="event.stopPropagation();toggleGroup(${jq(g)})">${open?'▾':'▸'}</span>` +
+        `<span class="grp-sw" style="background:${sw}"></span>` +
+        `<span class="grp-name" title="${esc(g)}">${esc(g)}</span>` +
+        `<span class="grp-cnt">${allItems.length} 体</span>` +
+        `<select class="mat-sel${gMatCls}" title="批量修改该分组全部零件的材料" onclick="event.stopPropagation()" onchange="setGroupMaterial(${jq(g)}, this.value)">` +
+          buildMatOptionsHtml(gMat.value, gMatPlaceholder) +
+        `</select>` +
+        `<button class="btn xs" onclick="event.stopPropagation();renameGroup(${jq(g)})" title="重命名该分组">✎ 改名</button>` +
+        `<button class="btn danger xs" onclick="event.stopPropagation();deleteGroup(${jq(g)})" title="删除该分组（成员移到「其他」）">🗑</button>` +
+      `</div>${rowsHtml}</div>`;
+  }).join('');
+  box.innerHTML = html || '<div class="muted" style="padding:20px;text-align:center">没有匹配搜索词的分组或零件</div>';
+}
+
+function toggleGroup(g){
+  OPEN_GROUPS[g] = !OPEN_GROUPS[g];
+  renderGroups();
+}
+function toggleAllGroups(open){
+  for(const g of Object.keys(SCAN_GROUPS)) OPEN_GROUPS[g] = !!open;
+  renderGroups();
+}
+
+function selectGroup(g, alsoToggle){
+  if(SELECTED && SELECTED.kind === 'group' && SELECTED.group === g){
+    if(alsoToggle) OPEN_GROUPS[g] = false;
+    clearSelection();
+    return;
+  }
+  if(alsoToggle) OPEN_GROUPS[g] = true;
+  SELECTED = {kind:'group', group: g};
+  const members = SCAN_GROUPS[g] || [];
+  if($('chkAutoFocus') && $('chkAutoFocus').checked){
+    const bb = unionBbs(members.map(n => MESH_BY_NAME[n] && MESH_BY_NAME[n].bbox));
+    if(bb) focusCameraOnBbox(bb);
+  }
+  renderGroups();
+  render3D();
+  renderInspector();
+}
+
+function selectBody(g, body){
+  if(SELECTED && SELECTED.kind === 'body' && SELECTED.body === body){
+    clearSelection();
+    return;
+  }
+  SELECTED = {kind:'body', group: g, body};
+  const mb = MESH_BY_NAME[body];
+  if($('chkAutoFocus') && $('chkAutoFocus').checked && mb && mb.bbox){
+    focusCameraOnBbox(mb.bbox);
+  }
+  renderGroups();
+  render3D();
+  renderInspector();
+  if($('chkSyncMech') && $('chkSyncMech').checked){
+    syncFocusMechanical(body, false);
+  }
+}
+
+function clearSelection(){
+  SELECTED = null;
+  resetCamera();
+  renderGroups();
+  renderInspector();
+}
+
+function renderInspector(){
+  const t = $('inspTitle'), b = $('inspBody'), clr = $('btnClearSel');
+  if(!SELECTED){
+    clr.hidden = true;
+    t.textContent = '当前定位：全览模式（按组配色显示全部零件）';
+    b.innerHTML = `• 点击右侧任意 <b>分组标题</b>：3D 视口以 <b style="color:#ff9f1c">橙色</b> 高亮该分组下全部零件，快速核对是否混入错分部件。<br>` +
+      `• 展开分组并点击具体 <b>零件名</b>：3D 视口以 <b style="color:#ff5252">红色</b> 标出该零件，同时支持同步定位 Mechanical 并一键调整到正确分组。`;
+    return;
+  }
+  clr.hidden = false;
+  if(SELECTED.kind === 'group'){
+    const g = SELECTED.group, items = SCAN_GROUPS[g] || [];
+    const shCnt = items.filter(n => MESH_BY_NAME[n] && MESH_BY_NAME[n].is_shell).length;
+    const gMat = groupMaterialSummary(items);
+    const gMatPlaceholder = gMat.mode === 'mixed' ? gMat.label : '未赋材';
+    t.innerHTML = `选中分组：<code>${esc(g)}</code>`;
+    b.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box hi"><div class="k">分组名称（橙色高亮）</div><div class="v">${esc(g)}</div></div>
+        <div class="insp-box"><div class="k">包含零件数 · 当前材料</div><div class="v">${items.length} 体${shCnt?`（含 ${shCnt} 块壳体）`:''} · <span style="color:#007aff">${esc(gMat.label)}</span></div></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="muted">整组材料：</span>
+        <select class="mat-sel" style="max-width:180px" onchange="setGroupMaterial(${jq(g)}, this.value)">
+          ${buildMatOptionsHtml(gMat.value, gMatPlaceholder)}
+        </select>
+        <button class="btn sm" onclick="renameGroup(${jq(g)})">✎ 重命名该分组</button>
+        <button class="btn danger sm" onclick="deleteGroup(${jq(g)})">🗑 删除分组（成员移入其他）</button>
+      </div>`;
+  }else{
+    const g = SELECTED.group, nm = SELECTED.body, mb = MESH_BY_NAME[nm];
+    const dims = (mb && mb.bbox) ? [
+      (mb.bbox[3]-mb.bbox[0]).toFixed(1),
+      (mb.bbox[4]-mb.bbox[1]).toFixed(1),
+      (mb.bbox[5]-mb.bbox[2]).toFixed(1)
+    ].join(' × ') + ' mm' : '—';
+    const names = sortedGroupNames().filter(x => x !== g);
+    const curMat = (BODY_MATERIALS[nm] || '').trim();
+    t.innerHTML = `选中零件：<code>${esc(nm)}</code>`;
+    b.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box body"><div class="k">零件名称（红色高亮）</div><div class="v">${esc(nm)}${(mb&&mb.is_shell)?' <span class="tag info">中面壳体</span>':''}</div></div>
+        <div class="insp-box hi"><div class="k">所属分组 · 当前材料</div><div class="v">${esc(g)} · <span style="color:#007aff">${esc(curMat || '未赋材')}</span> · ${dims}</div></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="btn primary sm" onclick="syncFocusMechanical(${jq(nm)}, true)">🎯 Mechanical 选中并缩放</button>
+        <select class="mat-sel" style="max-width:170px" title="修改该零件的材料" onchange="setBodyMaterial(${jq(nm)}, this.value)">
+          ${buildMatOptionsHtml(curMat, '未赋材')}
+        </select>
+        <select onchange="if(this.value) moveBody(${jq(nm)}, this.value)">
+          <option value="">移动该零件到其他分组…</option>
+          ${names.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}
+        </select>
+      </div>`;
+  }
+}
+
+async function syncFocusMechanical(bodyName, showToast){
+  const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'focus_contact', payload:{body_name: bodyName}})});
+  if(showToast){
+    if(r && r.ok) toast('已在 Mechanical 中高亮定位：' + bodyName);
+    else toast('定位失败：' + ((r && r.error) || ''));
+  }
+}
+
+async function renameGroup(oldName){
+  const to = prompt(`把分组「${oldName}」改名为：`, oldName);
+  if(!to || to === oldName) return;
+  const r = await api('/api/group_rename', {method:'POST', body: JSON.stringify({from: oldName, to})});
+  if(r && r.ok){
+    SCAN_GROUPS[to] = SCAN_GROUPS[oldName] || [];
+    delete SCAN_GROUPS[oldName];
+    OPEN_GROUPS[to] = true;
+    if(SELECTED && SELECTED.group === oldName) SELECTED.group = to;
+    rebuildBodyMap(); renderGroups(); render3D(); renderInspector();
+    log(`分组「${oldName}」→「${to}」（${r.moved || 0} 体）`);
+    toast('已改名（并已记住）');
+  }else toast('改名失败：' + ((r && r.error) || ''));
+}
+
+async function newGroup(){
+  const name = prompt('新建分组名称：', '');
+  if(!name) return;
+  const r = await api('/api/group_new', {method:'POST', body: JSON.stringify({name})});
+  if(r && r.ok){
+    SCAN_GROUPS[name] = SCAN_GROUPS[name] || [];
+    OPEN_GROUPS[name] = true;
+    rebuildBodyMap(); renderGroups();
+    log(`已新建分组「${name}」，可把零部件移进来`);
+    toast('已新建分组');
+  }else toast('新建失败：' + ((r && r.error) || ''));
+}
+
+async function deleteGroup(name){
+  const n = (SCAN_GROUPS[name] || []).length;
+  if(!confirm(`删除分组「${name}」？\n\n其中 ${n} 个零部件会被移到「其他」。\n\n确定继续？`)) return;
+  const r = await api('/api/group_delete', {method:'POST', body: JSON.stringify({name})});
+  if(r && r.ok){
+    const items = SCAN_GROUPS[name] || [];
+    delete SCAN_GROUPS[name];
+    if(items.length) SCAN_GROUPS['其他'] = (SCAN_GROUPS['其他'] || []).concat(items);
+    if(SELECTED && SELECTED.group === name) SELECTED = null;
+    rebuildBodyMap(); renderGroups(); render3D(); renderInspector();
+    log(`已删除分组「${name}」，${r.moved || items.length} 个部件移到「其他」`);
+    toast('分组已删除');
+  }else toast('删除失败：' + ((r && r.error) || ''));
+}
+
+async function restoreGroup(){
+  const r = await api('/api/group_restore', {method:'POST', body: '{}'});
+  if(r && r.ok){
+    log(`已还原分组「${r.restored}」（${r.count} 个部件）`);
+    toast(`已还原「${r.restored}」`);
+    await runScan();
+  }else toast((r && r.error) || '没有可还原的记录');
+}
+
+async function moveBody(body, to){
+  if(!to) return;
+  const r = await api('/api/body_move', {method:'POST', body: JSON.stringify({body, to})});
+  if(r && r.ok){
+    for(const g of Object.keys(SCAN_GROUPS)){
+      const i = (SCAN_GROUPS[g]||[]).indexOf(body);
+      if(i >= 0){ SCAN_GROUPS[g].splice(i, 1); break; }
+    }
+    if(!SCAN_GROUPS[to]) SCAN_GROUPS[to] = [];
+    SCAN_GROUPS[to].push(body);
+    OPEN_GROUPS[to] = true;
+    SELECTED = {kind:'body', group: to, body};
+    rebuildBodyMap(); renderGroups(); render3D(); renderInspector();
+    log(`已把「${body}」移到「${to}」（已记住）`);
+    toast(`已移到「${to}」`);
+  }else toast('移动失败：' + ((r && r.error) || ''));
+}
+
+async function applyScan(){
+  if(!SCAN){ toast('请先点「① 扫描模型并识别部位」'); return; }
+  if(!confirm('将按当前分组结果写入 Mechanical：\n1) 批量重命名 Geometry 中的体（如 横梁_01…）\n2) 在 Geometry 树建立对应的分组文件夹（不动 Mesh）\n\n完成后「接触关系」与「网格划分」都会自动使用新名称，继续？')) return;
+  setBusy(true, '正在 Mechanical 中执行 Geometry 重命名与分组…');
+  const r = await api('/api/scan_apply', {
+    _timeoutMs: 600000,
+    method: 'POST',
+    body: JSON.stringify({rename: true, geom_group: true, group: false, profile: SCAN.profile})
+  });
+  setBusy(false);
+  if(r && r.ok){
+    log(`重命名 ${r.renamed || 0} 个体，建立 ${r.geom_groups || 0} 个 Geometry 分组文件夹`);
+    if((r.errors||[]).length) log('部分提示：' + r.errors.slice(0,3).join(' | '));
+    toast(`已完成重命名（${r.renamed||0} 体）与分组！正在刷新 3D 名称…`, 4200);
+    await loadMech3D(true);
+    await runScan();
+  }else{
+    log('重命名+分组失败：' + ((r && r.error) || ''));
+    toast('执行失败：' + ((r && r.error) || ''));
+  }
+}
+
+async function ungroupAll(){
+  if(!confirm('将解散 Geometry 里的所有分组文件夹。\n\n• 几何体不会被删除，全部保留回到 Geometry 根下\n• 之后可以再点「② Geometry 重命名+分组」重建\n\n确定继续？')) return;
+  setBusy(true, '正在取消全部分组…');
+  const r = await api('/api/ungroup', {method:'POST', body: JSON.stringify({names:['*']})});
+  setBusy(false);
+  if(r && r.ok){
+    log(`已取消 ${r.count || 0} 个分组（体已保留）`);
+    toast('已取消全部分组，体全部保留');
+    SCAN_GROUPS = {}; OPEN_GROUPS = {}; SCAN = null; SELECTED = null;
+    rebuildBodyMap();
+    $('scanList').innerHTML = '<div class="muted" style="padding:22px;text-align:center">已取消全部分组。点「① 扫描模型并识别部位」重新识别。</div>';
+    render3D(); renderInspector();
+  }else{
+    log('取消分组失败：' + ((r && r.error) || ''));
+    toast('取消失败：' + ((r && r.error) || ''));
+  }
+}
+
+/* ==================== 启动 ==================== */
+(async function init(){
+  await Promise.all([loadMode(), checkPing(), loadAgents(), loadMaterialLibrary()]);
+  await Promise.all([loadMech3D(false), runScan()]);
+  setInterval(checkPing, 15000);
+})();
+</script>
+</body>
+</html>

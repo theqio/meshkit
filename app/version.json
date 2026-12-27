@@ -1,0 +1,6 @@
+{
+  "version": "2.2.0",
+  "build_date": "2026-12-27",
+  "github_repo": "theqio/meshkit",
+  "changelog": "新增 SpaceClaim & Mechanical 实时 3D 渲染插件视口（360° 自由轨迹球、按方位由内向外拆解、高对比画布、手动/AI 双控零件移旁）、全站 40 个 AI 工具与双端可开关插件、Mechanical 中文路径自动连接修复、零加密打包门禁与 GitHub 自动检查更新。"
+}

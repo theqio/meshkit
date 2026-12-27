@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<AddIns>
+  <AddIn name="MeshKit SCDM Bridge"
+         description="MeshKit live highlight and simplification bridge."
+         assembly="MeshKitScdmBridge.dll"
+         typename="MeshKit.ScdmBridgeAddIn"
+         host="sameappdomain"
+         allowEmbedded="false"/>
+</AddIns>

@@ -53,6 +53,7 @@ IPC_DIR = os.path.join(APP_DIR, "ipc")
 STATIC_DIR = os.path.join(APP_DIR, "static")
 REPORTS_DIR = os.path.join(ROOT, "reports")
 CFG_PATH = os.path.join(APP_DIR, "config.json")
+MAT_LIB_PATH = os.path.join(APP_DIR, "material_library.json")
 CMD_PATH = os.path.join(IPC_DIR, "cmd.json")
 RES_PATH = os.path.join(IPC_DIR, "result.json")
 STATE_PATH = os.path.join(IPC_DIR, "bridge_state.json")
@@ -61,7 +62,7 @@ PROGRESS_PATH = os.path.join(IPC_DIR, "progress.json")
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("MESHKIT_PORT", "8765"))
-APP_VERSION = "2026-12-02.14"
+APP_VERSION = "2026-12-02.33"
 
 
 def _expected_agent_version() -> str:
@@ -82,7 +83,108 @@ def _expected_agent_version() -> str:
 
 
 OP_TIMEOUT = {"ping": 8, "status": 30, "apply": 600, "mesh": 2400,
-              "fix_failed": 3000, "quality": 600, "exec": 900}
+              "fix_failed": 3000, "quality": 600, "exec": 900,
+              "analyze_contacts": 180, "focus_contact": 30, "modify_contacts": 300,
+              "export_mech_3d": 120, "list_materials": 30, "set_materials": 120,
+              "add_wb_materials": 90, "read_wb_material_props": 30}
+
+_DEFAULT_MATERIAL_LIBRARY = [
+    {"name": "Q235B", "category": "碳素结构钢", "density": 7850, "youngs_mpa": 206000, "poisson": 0.30, "yield_mpa": 235, "ultimate_mpa": 375, "builtin": True},
+    {"name": "Q355B", "category": "低合金高强钢", "density": 7850, "youngs_mpa": 206000, "poisson": 0.30, "yield_mpa": 355, "ultimate_mpa": 470, "builtin": True},
+    {"name": "SUS304", "category": "不锈钢", "density": 7930, "youngs_mpa": 193000, "poisson": 0.31, "yield_mpa": 205, "ultimate_mpa": 520, "builtin": True},
+    {"name": "PE", "category": "塑料/储罐内胆", "density": 950, "youngs_mpa": 1070, "poisson": 0.41, "yield_mpa": 26, "ultimate_mpa": 33, "builtin": True},
+    {"name": "PP", "category": "塑料/管路", "density": 910, "youngs_mpa": 1500, "poisson": 0.42, "yield_mpa": 32, "ultimate_mpa": 38, "builtin": True},
+    {"name": "EPDM_Rubber", "category": "橡胶隔震垫", "density": 1200, "youngs_mpa": 10, "poisson": 0.48, "yield_mpa": None, "ultimate_mpa": None, "builtin": True},
+]
+_MAT_LIB_LOCK = threading.Lock()
+
+
+def _norm_mat_item(item: dict):
+    if not isinstance(item, dict):
+        return None
+    name = str(item.get("name") or "").strip()
+    if not name:
+        return None
+    def _num(k):
+        v = item.get(k)
+        if v is None or v == "":
+            return None
+        try:
+            return round(float(v), 4)
+        except Exception:
+            return None
+    return {
+        "name": name,
+        "category": str(item.get("category") or "自定义材料").strip() or "自定义材料",
+        "density": _num("density"),
+        "youngs_mpa": _num("youngs_mpa"),
+        "poisson": _num("poisson"),
+        "yield_mpa": _num("yield_mpa"),
+        "ultimate_mpa": _num("ultimate_mpa"),
+        "builtin": bool(item.get("builtin", False)),
+        "updated_at": str(item.get("updated_at") or time.strftime("%Y-%m-%d %H:%M")),
+    }
+
+
+def load_material_library() -> list:
+    with _MAT_LIB_LOCK:
+        if os.path.isfile(MAT_LIB_PATH):
+            try:
+                with open(MAT_LIB_PATH, "r", encoding="utf-8-sig") as f:
+                    d = json.load(f)
+                items = d.get("materials") if isinstance(d, dict) else (d if isinstance(d, list) else None)
+                if isinstance(items, list):
+                    return [x for x in (_norm_mat_item(i) for i in items) if x]
+            except Exception:
+                pass
+        init_list = [dict(x, updated_at=time.strftime("%Y-%m-%d %H:%M")) for x in _DEFAULT_MATERIAL_LIBRARY]
+        try:
+            with open(MAT_LIB_PATH, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "materials": init_list}, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        return init_list
+
+
+def save_material_library(items: list) -> list:
+    with _MAT_LIB_LOCK:
+        clean = [x for x in (_norm_mat_item(i) for i in (items or [])) if x]
+        tmp = MAT_LIB_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "materials": clean}, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, MAT_LIB_PATH)
+        return clean
+
+
+def upsert_material_library(new_items: list) -> list:
+    cur = load_material_library()
+    by_low = {x["name"].lower(): i for i, x in enumerate(cur)}
+    now_ts = time.strftime("%Y-%m-%d %H:%M")
+    for raw in (new_items or []):
+        nm_obj = _norm_mat_item(raw)
+        if not nm_obj:
+            continue
+        nm_obj["updated_at"] = now_ts
+        low = nm_obj["name"].lower()
+        if low in by_low:
+            old = cur[by_low[low]]
+            merged = dict(old)
+            for k in ("name", "category", "density", "youngs_mpa", "poisson", "yield_mpa", "ultimate_mpa", "updated_at"):
+                if nm_obj.get(k) is not None and nm_obj.get(k) != "":
+                    merged[k] = nm_obj[k]
+            merged["builtin"] = False if not raw.get("builtin") else old.get("builtin", False)
+            cur[by_low[low]] = merged
+        else:
+            nm_obj["builtin"] = False
+            cur.insert(0, nm_obj)
+            by_low = {x["name"].lower(): i for i, x in enumerate(cur)}
+    return save_material_library(cur)
+
+
+def delete_material_from_library(name: str) -> list:
+    low = (name or "").strip().lower()
+    cur = [x for x in load_material_library() if x["name"].lower() != low]
+    return save_material_library(cur)
 
 _ipc_lock = threading.Lock()
 
@@ -95,23 +197,93 @@ DEFAULT_SETTINGS = {
     "ElementSize": 40, "MinimumSize": 10, "DefeatureTolerance": 1,
     "CurvatureNormalAngle": 18, "CaptureCurvature": True, "CaptureProximity": False,
 }
+TANK_DEFAULT_SIZES = {
+    "流体域": 40, "储罐主体": 30, "薄壁件": 20, "接管/法兰": 15, "支座/鞍座": 25, "其他": 30,
+}
+TANK_DEFAULT_SETTINGS = {
+    "ElementSize": 40, "MinimumSize": 8, "DefeatureTolerance": 1,
+    "CurvatureNormalAngle": 18, "CaptureCurvature": True, "CaptureProximity": False,
+}
+
+VALID_MODES = ("container", "tank")
+_MODE_STATE = {"mode": None}
+
+
+def current_mode() -> str:
+    """当前工作模式：container（集装箱）或 tank（单储罐），彻底隔离两套规则/配置"""
+    m = _MODE_STATE.get("mode")
+    if m in VALID_MODES:
+        return m
+    try:
+        if os.path.isfile(CFG_PATH):
+            with open(CFG_PATH, "r", encoding="utf-8") as f:
+                raw = json.load(f) or {}
+            m = raw.get("mode")
+            if m in VALID_MODES:
+                _MODE_STATE["mode"] = m
+                return m
+    except Exception:
+        pass
+    _MODE_STATE["mode"] = "container"
+    return "container"
+
+
+def set_mode(mode: str) -> str:
+    m = (mode or "").strip().lower()
+    if m not in VALID_MODES:
+        m = "container"
+    _MODE_STATE["mode"] = m
+    gcfg = {}
+    if os.path.isfile(CFG_PATH):
+        try:
+            with open(CFG_PATH, "r", encoding="utf-8") as f:
+                gcfg = json.load(f) or {}
+        except Exception:
+            gcfg = {}
+    gcfg["mode"] = m
+    try:
+        with open(CFG_PATH, "w", encoding="utf-8") as f:
+            json.dump(gcfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    try:
+        cache_invalidate()
+    except Exception:
+        pass
+    return m
+
+
+def _scoped_model_key(key=None) -> str:
+    k = key or _model_key()
+    return ("tank__" + k) if current_mode() == "tank" else k
+
+
+def _recognize_bodies(bodies):
+    """按当前模式分派识别器：集装箱走 geo_recognize，单储罐走 tank_recognize"""
+    sys.path.insert(0, APP_DIR)
+    if current_mode() == "tank":
+        import tank_recognize
+        return tank_recognize.recognize(bodies, kb_extra_rules())
+    import geo_recognize
+    return geo_recognize.recognize(bodies, kb_extra_rules())
 
 
 # ============================================================================
 #  配置
 # ============================================================================
-_MODEL_CFG_KEYS = ("sizes", "methods", "thin_divisions", "settings", "advanced", "plate_thresholds")
+_MODEL_CFG_KEYS = ("sizes", "methods", "thin_divisions", "settings", "advanced", "plate_thresholds", "ns_sizes", "ns_inflations", "ns_inf_details", "ns_curvatures")
 
 
 def _model_cfg_path(key=None):
     try:
-        k = key or _model_key()
+        k = _scoped_model_key(key)
     except Exception:
-        k = "default"
+        k = "tank__default" if current_mode() == "tank" else "default"
     return os.path.join(APP_DIR, "model_config__%s.json" % k)
 
 
 def load_config() -> dict:
+    mode = current_mode()
     cfg = {}
     if os.path.isfile(CFG_PATH):
         try:
@@ -119,6 +291,10 @@ def load_config() -> dict:
                 cfg = json.load(f)
         except Exception:
             cfg = {}
+    # 单储罐模式下不继承全局 config.json 中残留的集装箱 sizes/methods/settings
+    if mode == "tank":
+        for k in _MODEL_CFG_KEYS:
+            cfg.pop(k, None)
     # 叠加当前模型独立配置（sizes/methods/thin_divisions/settings/advanced）
     try:
         mp = _model_cfg_path()
@@ -139,8 +315,9 @@ def load_config() -> dict:
                     cfg[fk] = list(md.get(fk) or [])
     except Exception:
         pass
-    cfg.setdefault("sizes", dict(DEFAULT_SIZES))
-    cfg.setdefault("settings", dict(DEFAULT_SETTINGS))
+    cfg["mode"] = mode
+    cfg.setdefault("sizes", dict(TANK_DEFAULT_SIZES if mode == "tank" else DEFAULT_SIZES))
+    cfg.setdefault("settings", dict(TANK_DEFAULT_SETTINGS if mode == "tank" else DEFAULT_SETTINGS))
     cfg.setdefault("methods", {})          # {类别: 方法名}，默认空=全部 Automatic
     cfg.setdefault("advanced", {})         # {类别: {参数 API 名: 值}} 高级参数
     cfg.setdefault("history", {})          # 旧版自动记录（仅用于一次性迁移）
@@ -462,8 +639,52 @@ _BRIDGE_LOCK = threading.RLock()
 _QCACHE = {"els": -1, "ts": 0.0, "items": {}}
 # 默认只算这三项（稳定、够用）；其余按需单独算
 _QUALITY_DEFAULT = [u"Element Quality", u"Skewness", u"Aspect Ratio"]
-_QUALITY_EXTRA = [u"Jacobian Ratio (MAPDL)", u"Warping Factor",
+_QUALITY_EXTRA = [u"Orthogonal Quality", u"Jacobian Ratio (MAPDL)", u"Warping Factor",
                   u"Maximum Corner Angle", u"Parallel Deviation"]
+
+# 单储罐流体域网格质量验收标准（硬性阈值）
+TANK_FLUID_QUALITY_METRICS = [u"Skewness", u"Orthogonal Quality", u"Aspect Ratio"]
+TANK_FLUID_QUALITY_SPECS = [
+    {
+        "metric": u"Skewness",
+        "label": u"网格倾斜率",
+        "field": "max",
+        "op": "<",
+        "limit": 0.97,
+        "warn": 0.90,
+        "rule_text": u"Max < 0.97",
+        "fix_advice": u"倾斜率超限（≥ 0.97）：优先在左侧「SpaceClaim 分组部位细化」对小孔/进出口/窄缝分组加密尺寸，并适当调小全局 Minimum Size；若尖角处反复超限，需回 SpaceClaim 修整流体域尖角或极窄碎面。",
+    },
+    {
+        "metric": u"Orthogonal Quality",
+        "label": u"正交性",
+        "field": "min",
+        "op": ">",
+        "limit": 0.01,
+        "warn": 0.10,
+        "rule_text": u"Min > 0.01",
+        "fix_advice": u"正交性过低（≤ 0.01）：对高曲率/接管口分组做局部细化，适当减小 Curvature Normal Angle；如设置了边界层膨胀，检查转角处是否挤压（尝试减少层数），必要时回 SpaceClaim 优化流体域几何过渡。",
+    },
+    {
+        "metric": u"Aspect Ratio",
+        "label": u"长宽比",
+        "field": "max",
+        "op": "<",
+        "limit": 100.0,
+        "warn": 50.0,
+        "rule_text": u"Max < 100",
+        "fix_advice": u"长宽比过大（≥ 100）：检查局部细化与全局尺寸的过渡比例是否过陡，避免相邻区域尺寸悬殊；如狭缝或薄壁流道导致细长单元，减小局部尺寸或回 SpaceClaim 简化狭长几何。",
+    },
+]
+
+
+def _q_float(v):
+    try:
+        if v is None or v == "":
+            return None
+        return float(str(v).split("[")[0].strip())
+    except Exception:
+        return None
 
 
 def _quality_items(status):
@@ -474,15 +695,17 @@ def _quality_items(status):
     return dict(_QCACHE.get("items") or {})
 
 
-def _quality_run(status, names):
+def _quality_run(status, names, force=False):
     """逐个指标计算（每次只算一个，避免 Mechanical 内存爆掉）"""
     els = status.get("elements") or 0
     if _QCACHE.get("els") != els:
         _QCACHE.update({"els": els, "ts": 0.0, "items": {}})
     fresh = []
     for nm in names:
-        if nm in (_QCACHE.get("items") or {}):
-            continue
+        if (not force) and nm in (_QCACHE.get("items") or {}):
+            prev = _QCACHE["items"].get(nm) or {}
+            if prev.get("ok") and not prev.get("error"):
+                continue
         res = call_bridge("quality_one", {"name": nm}, timeout=300)
         if res.get("ok"):
             _QCACHE["items"][nm] = res
@@ -492,6 +715,113 @@ def _quality_run(status, names):
         time.sleep(1.5)
     _QCACHE["ts"] = time.time()
     return {"ok": True, "computed": fresh, "items": _QCACHE.get("items") or {}}
+
+
+def _evaluate_tank_quality(status, items_map=None):
+    """按储罐流体域验收标准（倾斜率<0.97 / 正交性>0.01 / 长宽比<100）评估网格质量"""
+    st = status or {}
+    els = int(st.get("elements") or 0)
+    nodes = int(st.get("nodes") or 0)
+    if items_map is None:
+        items_map = _quality_items(st)
+    rows = []
+    advice_list = []
+    pass_cnt = 0
+    fail_cnt = 0
+    done_cnt = 0
+    for spec in TANK_FLUID_QUALITY_SPECS:
+        nm = spec["metric"]
+        raw = (items_map or {}).get(nm) or {}
+        err = raw.get("error")
+        vmin = _q_float(raw.get("min"))
+        vavg = _q_float(raw.get("avg"))
+        vmax = _q_float(raw.get("max"))
+        val = vmin if spec["field"] == "min" else vmax
+        row = {
+            "metric": nm,
+            "label": spec["label"],
+            "rule_text": spec["rule_text"],
+            "field": spec["field"],
+            "op": spec["op"],
+            "limit": spec["limit"],
+            "warn": spec["warn"],
+            "min": vmin,
+            "avg": vavg,
+            "max": vmax,
+            "value": val,
+            "error": err,
+            "status": "pending",
+            "passed": None,
+            "verdict": u"待评估",
+            "advice": "",
+        }
+        if err:
+            row["status"] = "error"
+            row["verdict"] = u"读取失败"
+        elif els > 0 and val is not None:
+            done_cnt += 1
+            if spec["op"] == "<":
+                passed = val < spec["limit"]
+                is_warn = passed and (val >= spec["warn"])
+            else:
+                passed = val > spec["limit"]
+                is_warn = passed and (val <= spec["warn"])
+            row["passed"] = passed
+            if not passed:
+                fail_cnt += 1
+                row["status"] = "bad"
+                row["verdict"] = u"不合格"
+                row["advice"] = spec["fix_advice"]
+                advice_list.append(spec["fix_advice"])
+            elif is_warn:
+                pass_cnt += 1
+                row["status"] = "warn"
+                row["verdict"] = u"合格(偏近阈值)"
+                row["advice"] = u"%s 已满足 %s，但接近临界值，建议对局部高曲率/窄缝分组适当加密。" % (
+                    spec["label"], spec["rule_text"])
+            else:
+                pass_cnt += 1
+                row["status"] = "good"
+                row["verdict"] = u"合格"
+        rows.append(row)
+
+    if els <= 0:
+        overall = "not_meshed"
+        summary = u"当前模型尚未生成网格（0 单元），请先完成网格生成后再执行三项质量验收。"
+    elif done_cnt == 0:
+        overall = "pending"
+        summary = u"已有 %s 单元，点击「一键验收」评估倾斜率(<0.97)、正交性(>0.01)、长宽比(<100)。" % "{:,}".format(els)
+    elif fail_cnt > 0:
+        overall = "fail"
+        bad_names = u"、".join(r["label"] for r in rows if r["status"] == "bad")
+        summary = u"未达标（%d/%d 项合格）：%s 超出流体域验收标准，请调整网格尺寸或回 SpaceClaim 优化流体域几何结构。" % (
+            pass_cnt, len(rows), bad_names)
+    elif done_cnt < len(rows):
+        overall = "pending"
+        summary = u"已评估 %d/%d 项（暂全部合格），请补测其余指标。" % (done_cnt, len(rows))
+    else:
+        overall = "pass"
+        has_warn = any(r["status"] == "warn" for r in rows)
+        summary = (u"验收通过（3/3 项全部达标，个别指标偏近临界值，可酌情微调局部细化）。"
+                   if has_warn else u"验收通过（3/3 项全部满足储罐流体域网格质量标准）。")
+
+    return {
+        "ok": True,
+        "mode": current_mode(),
+        "elements": els,
+        "nodes": nodes,
+        "mesh_state": st.get("mesh_state") or "",
+        "computed": done_cnt == len(rows) and els > 0,
+        "overall": overall,
+        "pass_count": pass_cnt,
+        "fail_count": fail_cnt,
+        "total_count": len(rows),
+        "summary": summary,
+        "items": rows,
+        "advice_list": advice_list,
+        "ts": time.strftime("%H:%M:%S", time.localtime(_QCACHE.get("ts") or time.time()))
+              if _QCACHE.get("ts") else "",
+    }
 
 
 # 逐体判定的指标与阈值：(指标, 取值方向, 合格上限/下限, 超限阈值, 建议)
@@ -861,12 +1191,15 @@ def _model_key():
 
 
 def _ovr_path(key=None):
-    return os.path.join(APP_DIR, "group_overrides__%s.json" % (key or _model_key()))
+    return os.path.join(APP_DIR, "group_overrides__%s.json" % _scoped_model_key(key))
 
 
 def _ovr_load():
-    """读当前模型的覆盖表；没有则回退旧全局文件"""
-    for p in (_ovr_path(), os.path.join(APP_DIR, "group_overrides.json")):
+    """读当前模型的覆盖表；集装箱模式无分模型表时回退旧全局文件，单储罐模式严格隔离"""
+    cands = [_ovr_path()]
+    if current_mode() != "tank":
+        cands.append(os.path.join(APP_DIR, "group_overrides.json"))
+    for p in cands:
         try:
             if os.path.isfile(p):
                 with open(p, encoding="utf-8") as f:
@@ -887,17 +1220,17 @@ def _ovr_save(data):
 
 
 def merge_custom_groups(groups):
-    """把人工分组叠加到识别结果上
+    """把人工分组叠加到识别结果上（按当前模式与模型隔离）
        - 覆盖表键：体 Id（新）或体名（兼容旧数据）
        - 自定义分组即使为空也保留
     """
     try:
-        with open(os.path.join(APP_DIR, "group_overrides.json"), encoding="utf-8") as f:
-            ov = json.load(f) or {}
+        ov, _ = _ovr_load()
     except Exception:
         ov = {}
+    cust_file = "custom_groups_tank.json" if current_mode() == "tank" else "custom_groups.json"
     try:
-        with open(os.path.join(APP_DIR, "custom_groups.json"), encoding="utf-8") as f:
+        with open(os.path.join(APP_DIR, cust_file), encoding="utf-8") as f:
             cust = json.load(f) or []
     except Exception:
         cust = []
@@ -963,16 +1296,516 @@ _MESH_RULES = [
     (("minimum size",), "最小尺寸设置冲突",
      "最小尺寸必须 ≥ 去特征尺寸，否则网格静默失败"),
     (("defeature",), "去特征值相关", "去特征值过大可能删除重要特征；按体单独调整"),
-    (("self intersecting", "self-intersecting"), "几何自相交",
-     "导入几何存在自相交，需要先修复几何"),
+    (("surface mesh is intersecting", "close to intersecting", "self intersecting", "self-intersecting"),
+     "表面网格自交或零间隙贴合",
+     "存在零厚度夹缝或极近贴合壁面，需先清理几何（单调网格尺寸通常无法绕过）"),
+    (("a mesh could not be generated",),
+     "体网格未能生成",
+     "请优先排查上方具体体的表面自交/失败原因"),
     (("contact",), "接触相关", "检查接触面网格是否匹配"),
     (("zero", "degenerate"), "退化几何", "存在零厚度/退化面，需要清理几何"),
 ]
 
 
-def analyze_mesh_messages():
-    """生成网格后：读全部消息，归类 + 按体聚合 + 给意见"""
-    msg = call_bridge("mesh_messages", timeout=120)
+def _fmt_coord(c):
+    if not c or len(c) < 3:
+        return "未知坐标"
+    return "(%.1f, %.1f, %.1f) mm" % (float(c[0]), float(c[1]), float(c[2]))
+
+
+def _axis_label(n):
+    if not n or len(n) < 3:
+        return ""
+    ax = [("X", abs(n[0]), n[0]), ("Y", abs(n[1]), n[1]), ("Z", abs(n[2]), n[2])]
+    ax.sort(key=lambda x: -x[1])
+    if ax[0][1] > 0.95:
+        return "%s 方向（法向 %.0f, %.0f, %.0f）" % (ax[0][0], n[0], n[1], n[2])
+    return "法向 (%.2f, %.2f, %.2f)" % (n[0], n[1], n[2])
+
+
+def _stype_cn(st):
+    m = {
+        "GeoSurfacePlane": "平面",
+        "GeoSurfaceCylinder": "圆柱面",
+        "GeoSurfaceCone": "圆锥面",
+        "GeoSurfaceTorus": "环面/弯头",
+        "GeoSurfaceSphere": "球面",
+        "GeoSurfaceBSpline": "样条曲面",
+    }
+    return m.get(st or "", st or "未知面")
+
+
+def _build_deep_mesh_analysis(forensics):
+    """基于 bridge_agent.op_mesh_error_forensics 返回的底层取证数据，
+    合成详尽的工程根因分析、异常面明细表、修改意见以及可分享给 SpaceClaim 的 Markdown 清单。
+    """
+    items = forensics.get("messages") or []
+    stage = forensics.get("stage") or "unknown"
+    md = forensics.get("meshdata") or {}
+    mesh_cfg = forensics.get("mesh") or {}
+    inflations = forensics.get("inflation") or []
+    overlaps = forensics.get("overlapping_pairs") or []
+    blowups = forensics.get("dense_blowup_faces") or []
+    slivers = forensics.get("sliver_faces") or []
+    inspected = forensics.get("inspected_bodies") or []
+    ns_sizes = forensics.get("ns_sizes") or {}
+    ungrouped = int(forensics.get("ungrouped_count") or 0)
+
+    total_elems = int(md.get("elem_count") or 0)
+    total_nodes = int(md.get("node_count") or 0)
+    ratio = float(md.get("ratio") or 0.0)
+    etypes = md.get("sample_elem_types") or {}
+    et_str = " / ".join("%s" % k for k in sorted(etypes.keys())) if etypes else "未知"
+
+    # 1) 阶段结论
+    if stage == "surface_only":
+        stage_label = "停留在纯表面网格阶段（体网格未生成）"
+        stage_detail = (
+            "当前残留 %s 个纯表面单元（%s）与 %s 个节点（单元/节点比 %.2f），"
+            "说明表面网格阶段出现自交或贴合冲突，未能进入内部体网格填充。"
+            % ("{:,}".format(total_elems), et_str, "{:,}".format(total_nodes), ratio)
+        )
+    elif stage == "volume_partial":
+        stage_label = "部分体网格已生成，但存在失败体/报错"
+        stage_detail = (
+            "当前已有 %s 个单元 / %s 个节点（单元类型：%s），但存在报错或未完成划分的几何体。"
+            % ("{:,}".format(total_elems), "{:,}".format(total_nodes), et_str)
+        )
+    elif stage == "empty":
+        stage_label = "尚未生成有效网格（0 单元）"
+        stage_detail = "当前 MeshData 中无单元，网格在初始化或表面网格早期即中止。"
+    else:
+        stage_label = "体网格已生成"
+        stage_detail = (
+            "当前共 %s 个单元 / %s 个节点（单元类型：%s）。"
+            % ("{:,}".format(total_elems), "{:,}".format(total_nodes), et_str)
+        )
+
+    stage_info = {
+        "stage": stage,
+        "label": stage_label,
+        "detail": stage_detail,
+        "elem_count": total_elems,
+        "node_count": total_nodes,
+        "ratio": ratio,
+        "elem_types": etypes,
+    }
+
+    # 2) 传统消息归类（保持向后兼容）
+    buckets = {}
+    by_body = {}
+    for it in items:
+        text = (it.get("text") or "")
+        low = text.lower()
+        sev = (it.get("severity") or "")
+        src = (it.get("source") or "")
+        hit = None
+        for keys, title, advice in _MESH_RULES:
+            if any(k in low for k in keys):
+                hit = (title, advice)
+                break
+        if hit is None:
+            if sev.lower() == "error":
+                hit = ("其他错误", "查看 Mechanical 消息原文定位")
+            elif "warning" in sev.lower():
+                hit = ("其他警告", "一般可忽略，注意观察质量指标")
+            else:
+                continue
+        title, advice = hit
+        b = buckets.setdefault(title, {"issue": title, "count": 0,
+                                       "bodies": [], "advice": advice})
+        b["count"] += 1
+        if src and src not in b["bodies"] and len(b["bodies"]) < 20:
+            b["bodies"].append(src)
+        if src:
+            by_body.setdefault(src, []).append(title)
+    issues = sorted(buckets.values(), key=lambda x: -x["count"])
+
+    body_advice = []
+    for name, titles in by_body.items():
+        uniq = []
+        for t in titles:
+            if t not in uniq:
+                uniq.append(t)
+        body_advice.append({"body": name, "issues": uniq[:4],
+                            "action": _action_for(uniq)})
+    body_advice.sort(key=lambda x: -len(x["issues"]))
+
+    # 3) 深度根因推理（root_causes + culprit_table + spaceclaim_brief）
+    root_causes = []
+    culprit_table = []
+    seen_culprit_ids = set()
+    primary_face_ids = []
+    sliver_face_ids = []
+
+    overlap_face_set = set()
+    # ---- 根因 A：零间隙 / 背靠背重合平面配对 ----
+    if overlaps:
+        for idx, opair in enumerate(overlaps[:5]):
+            f1, f2 = opair["f1"], opair["f2"]
+            overlap_face_set.add(f1)
+            overlap_face_set.add(f2)
+            for fid in (f1, f2):
+                if fid not in primary_face_ids:
+                    primary_face_ids.append(fid)
+            ns1 = ",".join(opair.get("ns1") or [])
+            ns2 = ",".join(opair.get("ns2") or [])
+            c_txt = _fmt_coord(opair.get("centroid_mm"))
+            gap = float(opair.get("normal_gap_mm") or 0.0)
+            anti = bool(opair.get("anti_parallel"))
+            comb = int(opair.get("combined_elems") or 0)
+            share = float(opair.get("elem_share_pct") or 0.0)
+            d_in = opair.get("est_dia_in_mm")
+            d_out = opair.get("est_dia_out_mm")
+            w_mm = opair.get("approx_width_mm")
+            area1 = opair.get("area1_mm2")
+
+            # 查找被连带牵连的相邻失控面
+            adj_fids = set()
+            for a in (opair.get("adj1") or []) + (opair.get("adj2") or []):
+                adj_fids.add(a.get("fid"))
+            ripple_faces = [bf for bf in blowups if (bf["id"] in adj_fids) and (bf["id"] not in (f1, f2))]
+
+            ring_desc = ""
+            if d_in and d_out:
+                ring_desc = "（环形端面：内径约 Ø%.1f mm / 外径约 Ø%.1f mm，环宽约 %.2f mm，单面面积 %.2f mm²）" % (
+                    d_in, d_out, w_mm or 0.0, area1 or 0.0
+                )
+            elif area1:
+                ring_desc = "（单面面积 %.2f mm²，特征宽约 %.2f mm）" % (area1, w_mm or 0.0)
+
+            ev = [
+                "位置：%s，%s，体 `%s`（分组：`%s`）" % (
+                    c_txt, _axis_label(opair.get("n1")), opair.get("body") or "",
+                    ns1 if ns1 == ns2 else ("%s / %s" % (ns1, ns2))
+                ),
+                "重合面：面 %d 与面 %d %s，两面法向%s，法向间距仅 %.4f mm（质心距 %.4f mm）" % (
+                    f1, f2, ring_desc,
+                    "完全相反（背靠背贴死）" if anti else "近似平行极近",
+                    gap, float(opair.get("centroid_dist_mm") or 0.0)
+                ),
+            ]
+            if comb > 0:
+                ev.append(
+                    "划网失控铁证：仅这两张小面就被迫细分出 %s 个单元（面 %d: %s 个、均尺寸 %s mm；面 %d: %s 个、均尺寸 %s mm），单独吃掉全模型 %.1f%% 的网格！"
+                    % (
+                        "{:,}".format(comb), f1, "{:,}".format(int(opair.get("ec1") or 0)),
+                        opair.get("avg_sz1_mm") if opair.get("avg_sz1_mm") is not None else "-",
+                        f2, "{:,}".format(int(opair.get("ec2") or 0)),
+                        opair.get("avg_sz2_mm") if opair.get("avg_sz2_mm") is not None else "-",
+                        share,
+                    )
+                )
+            if ripple_faces:
+                rdesc = "、".join(
+                    "面 %d（%s，%s 单元，均尺寸 %.2f mm）" % (
+                        rf["id"], ",".join(rf.get("ns") or []),
+                        "{:,}".format(int(rf.get("elem_count") or 0)),
+                        float(rf.get("avg_elem_size_mm") or 0.0)
+                    ) for rf in ripple_faces[:3]
+                )
+                ev.append("相邻连带加密：%s" % rdesc)
+
+            is_critical = (gap < 0.05) or (comb >= 5000) or (share >= 5.0)
+            root_causes.append({
+                "severity": "critical" if is_critical else "warning",
+                "tag": "头号直接元凶 · 必改" if (idx == 0 and is_critical) else "几何零间隙冲突",
+                "category": "geometry_overlap",
+                "title": "背靠背零间隙重合面导致表面网格自交（面 %d / 面 %d）" % (f1, f2),
+                "evidence": ev,
+                "why": (
+                    "在 SpaceClaim 抽取流体域之前，此处相接的两个固体零件（如直管与弯头/接管）大概率仅端面相贴而未先 Combine 合并，"
+                    "导致抽出的流体域在此被切出一条厚度接近 0 mm 的夹缝（两张法向相反的壁面死贴在一起）。"
+                    "划网器为了避免两面三角形相交而被迫无限加密，最终仍触发自交报错；单靠在 Mechanical 调大/调小尺寸无法根治。"
+                ),
+                "fixes": [
+                    "【推荐 · 方案 A（SpaceClaim 彻底修复）】回到原固体装配体，先用 Combine 将相接的管段/弯头/部件合并为完整连续固体，再重新 Volume Extract 抽取流体域，这两张重合端面会自动消失。",
+                    "【快捷 · 方案 B（直接在流体域修补）】在 SpaceClaim 中定位到坐标 %s，选中这两张贴合的零间隙面，使用 Fill（填充）或修复缝隙消除该 0 mm 夹层，使壁面连续贯通。" % c_txt,
+                    "修复后刷新到 Mechanical 重新划网，表面单元数会立刻回落至正常量级并顺利生成体网格。",
+                ],
+                "face_ids": [f1, f2],
+                "centroid_mm": opair.get("centroid_mm"),
+            })
+
+            for fid, ns_l, area_v, ec_v, sz_v in [
+                (f1, opair.get("ns1"), opair.get("area1_mm2"), opair.get("ec1"), opair.get("avg_sz1_mm")),
+                (f2, opair.get("ns2"), opair.get("area2_mm2"), opair.get("ec2"), opair.get("avg_sz2_mm")),
+            ]:
+                if fid not in seen_culprit_ids:
+                    seen_culprit_ids.add(fid)
+                    culprit_table.append({
+                        "id": fid,
+                        "ns": ",".join(ns_l or []),
+                        "stype": _stype_cn(opair.get("stype")),
+                        "centroid": c_txt,
+                        "area_mm2": area_v,
+                        "elem_count": int(ec_v or 0),
+                        "avg_size_mm": sz_v,
+                        "tag": "零间隙重合面",
+                    })
+
+    # ---- 根因 B：其他独立异常密分面（排除已被重合面解释的）----
+    extra_blowups = []
+    for bf in blowups:
+        fid = bf["id"]
+        if fid in overlap_face_set:
+            continue
+        extra_blowups.append(bf)
+        if fid not in seen_culprit_ids and len(culprit_table) < 12:
+            seen_culprit_ids.add(fid)
+            culprit_table.append({
+                "id": fid,
+                "ns": ",".join(bf.get("ns") or []),
+                "stype": _stype_cn(bf.get("stype")),
+                "centroid": _fmt_coord(bf.get("centroid_mm")),
+                "area_mm2": bf.get("area_mm2"),
+                "elem_count": int(bf.get("elem_count") or 0),
+                "avg_size_mm": bf.get("avg_elem_size_mm"),
+                "tag": "相邻连带加密" if any(a.get("fid") in overlap_face_set for a in (bf.get("adj") or [])) else "异常密分",
+            })
+
+    independent_blowups = [
+        bf for bf in extra_blowups
+        if not any(a.get("fid") in overlap_face_set for a in (bf.get("adj") or []))
+    ]
+    if independent_blowups:
+        top_b = independent_blowups[:5]
+        for bf in top_b:
+            if bf["id"] not in primary_face_ids:
+                primary_face_ids.append(bf["id"])
+        ev = [
+            "面 %d（%s，%s，坐标 %s）：生成 %s 个单元（占 %.1f%%），实际平均尺寸 %.2f mm%s" % (
+                bf["id"], ",".join(bf.get("ns") or []), _stype_cn(bf.get("stype")),
+                _fmt_coord(bf.get("centroid_mm")), "{:,}".format(int(bf.get("elem_count") or 0)),
+                float(bf.get("elem_share_pct") or 0.0), float(bf.get("avg_elem_size_mm") or 0.0),
+                ("，远小于组设定 %.1f mm" % bf["target_size_mm"]) if bf.get("target_size_mm") else ""
+            ) for bf in top_b
+        ]
+        root_causes.append({
+            "severity": "critical" if (not overlaps and stage in ("surface_only", "volume_partial")) else "warning",
+            "tag": "局部异常密分",
+            "category": "mesh_blowup",
+            "title": "发现 %d 张局部网格异常密分面（尺寸远小于设定值）" % len(independent_blowups),
+            "evidence": ev,
+            "why": "局部小半径圆角/尖角/短边或过严的曲率法向角（Curvature Normal Angle）会迫使局部网格急剧加密，既拖慢划网也容易在窄隙处引发表面自交。",
+            "fixes": [
+                "检查这些坐标处是否有微小圆角、尖锐交线或极窄间隙，可在 SpaceClaim 用 Repair/Remove Rounds 简化；",
+                "在 Mechanical 中适当调大全局 Minimum Size 或将局部曲率角由 12° 放宽至 18°。",
+            ],
+            "face_ids": [bf["id"] for bf in top_b],
+        })
+
+    # ---- 根因 C：极窄细条面 / 零面积面 ----
+    sliver_list = []
+    if slivers:
+        active_slivers = [sl for sl in slivers if int(sl.get("elem_count") or 0) > 0]
+        defeat_slivers = [sl for sl in slivers if int(sl.get("elem_count") or 0) == 0]
+        for sl in slivers[:10]:
+            sliver_face_ids.append(sl["id"])
+            sliver_list.append({
+                "id": sl["id"],
+                "ns": ",".join(sl.get("ns") or []),
+                "stype": _stype_cn(sl.get("stype")),
+                "centroid": _fmt_coord(sl.get("centroid_mm")),
+                "area_mm2": sl.get("area_mm2"),
+                "approx_width_mm": sl.get("approx_width_mm"),
+                "max_edge_mm": sl.get("max_edge_mm"),
+                "est_dia_mm": sl.get("est_dia_mm"),
+                "elem_count": int(sl.get("elem_count") or 0),
+                "defeatured": bool(sl.get("defeatured")),
+            })
+        ev = []
+        for sl in slivers[:6]:
+            dia_s = ("（约 Ø%.1f mm）" % sl["est_dia_mm"]) if sl.get("est_dia_mm") else ""
+            st_s = "已生成 %d 单元（易引发极差 Skewness）" % sl["elem_count"] if sl["elem_count"] > 0 else "本次已被去特征抑制（0 单元）"
+            ev.append(
+                "面 %d（%s，%s，坐标 %s）：面积 %.4f mm²，估计宽度 %.5f mm，边长 %.1f mm%s — %s" % (
+                    sl["id"], ",".join(sl.get("ns") or []), _stype_cn(sl.get("stype")),
+                    _fmt_coord(sl.get("centroid_mm")), float(sl.get("area_mm2") or 0.0),
+                    float(sl.get("approx_width_mm") or 0.0), float(sl.get("max_edge_mm") or 0.0),
+                    dia_s, st_s
+                )
+            )
+        root_causes.append({
+            "severity": "warning" if active_slivers else "info",
+            "tag": "活跃细条面 · 需清理" if active_slivers else "次要几何瑕疵 · 建议顺手清理",
+            "category": "sliver_faces",
+            "title": "检出 %d 处零面积/极窄细条面（其中 %d 处已参与划网，%d 处被去特征抑制）" % (
+                len(slivers), len(active_slivers), len(defeat_slivers)
+            ),
+            "evidence": ev,
+            "why": (
+                "宽度在微米级或面积接近 0 mm² 的细条锥面/台阶面通常源于建模布尔残留或微小错位；"
+                + ("当前已有细条面实际生成单元，极易导致体网格 Skewness 超标或自交。"
+                   if active_slivers else
+                   "本次虽被 Defeature Size 抑制，未直接引发报错，但修几何时顺手清除可显著提升体网格 Skewness 与正交性。")
+            ),
+            "fixes": [
+                "在 SpaceClaim 的 Repair 页签运行 Extra Edges / Small Faces / Merge Faces，将这些极窄细条面与相邻大面合并。",
+            ],
+            "face_ids": [sl["id"] for sl in slivers[:10]],
+        })
+
+    # ---- 根因 D：参数/膨胀层/分组提示 ----
+    cfg_hints = []
+    if ungrouped > 0 and ns_sizes:
+        cfg_hints.append("模型中有 %d 张面未归入任何 Named Selection 分组（将沿用全局尺寸），如涉及接口/关键壁面可在 SpaceClaim 补入对应组。" % ungrouped)
+    for inf in inflations:
+        if str(inf.get("Suppressed", "")).lower() == "true":
+            continue
+        tr = inf.get("TransitionRatio")
+        if tr is not None and str(tr).strip() in ("0", "0.0"):
+            cfg_hints.append("膨胀层 `%s`（边界 `%s`，%s 层）当前读到 TransitionRatio = 0，若后续边界层生成异常建议核对过渡比（Smooth Transition 默认 0.272）或改为 First Layer Thickness。" % (
+                inf.get("name"), inf.get("boundary_name") or "-", inf.get("MaximumLayers") or "-"
+            ))
+    if cfg_hints:
+        root_causes.append({
+            "severity": "info",
+            "tag": "设置核对提示",
+            "category": "mesh_settings",
+            "title": "网格控制项与分组核对建议",
+            "evidence": cfg_hints,
+            "why": "参数与分组覆盖完整度会影响后续体网格边界层与局部质量验收。",
+            "fixes": ["修复主几何缺陷并成功出体网格后，再按实际质量验收结果微调上述参数即可。"],
+            "face_ids": [],
+        })
+
+    # ---- 4) 生成可直接复制给 SpaceClaim 的 Markdown 修复清单 ----
+    body_names = ", ".join(b.get("name") or "" for b in inspected if b.get("name")) or "当前模型"
+    err_texts = [m.get("text") for m in items if "error" in (m.get("severity") or "").lower()]
+    sc_lines = [
+        "【来自 ANSYS Mechanical 划网排查的几何修复需求（模型：%s）】" % body_names,
+        "",
+    ]
+    if err_texts:
+        sc_lines.append("当前在 Mechanical 中生成网格失败，报错：")
+        for et in err_texts[:2]:
+            sc_lines.append("`%s`" % et)
+        sc_lines.append("")
+    sc_lines.append("阶段状态：%s（%s）" % (stage_label, stage_detail))
+    sc_lines.append("")
+
+    sec_no = 1
+    if overlaps:
+        sc_lines.append("### %d. 必改项（导致划网失败的直接元凶）：零厚度重合面 / 贴合夹缝" % sec_no)
+        sec_no += 1
+        for k, opair in enumerate(overlaps[:5], 1):
+            c_txt = _fmt_coord(opair.get("centroid_mm"))
+            d_in = opair.get("est_dia_in_mm")
+            d_out = opair.get("est_dia_out_mm")
+            w_mm = opair.get("approx_width_mm")
+            dim_s = (
+                "圆环平面，内径约 `Ø%.1f mm`、外径约 `Ø%.1f mm`、壁厚约 `%.2f mm`、单面面积 `%.2f mm²`"
+                % (d_in, d_out, w_mm or 0.0, opair.get("area1_mm2") or 0.0)
+                if (d_in and d_out) else
+                "平面，单面面积 `%.2f mm²`、特征宽约 `%.2f mm`" % (opair.get("area1_mm2") or 0.0, w_mm or 0.0)
+            )
+            sc_lines.append("- **问题位置 #%d**：`%s`（%s，所属分组 `%s`）" % (
+                k, c_txt, _axis_label(opair.get("n1")), ",".join(opair.get("ns1") or [])
+            ))
+            sc_lines.append("  - **特征尺寸**：%s" % dim_s)
+            sc_lines.append("  - **问题现象**：此处存在两张完全重合、法向%s、间距 `%.4f mm` 的平面；Mechanical 划网时仅这两张小面就被迫细分出 `%s` 个单元（占全模型 `%.1f%%`）并发生表面自交。" % (
+                "相反" if opair.get("anti_parallel") else "平行",
+                float(opair.get("normal_gap_mm") or 0.0),
+                "{:,}".format(int(opair.get("combined_elems") or 0)),
+                float(opair.get("elem_share_pct") or 0.0),
+            ))
+        sc_lines.append("- **修复方式（二选一，推荐方案 A）**：")
+        sc_lines.append("  - **方案 A（推荐）**：回到原固体装配体，先用 `Combine` 将该处相接的管段/弯头/部件合并成连续固体，再重新 `Volume Extract` 抽取流体域。")
+        sc_lines.append("  - **方案 B**：直接在当前流体域定位上述坐标，用 `Fill` / 修复缝隙消除这两张贴合的零间隙面，使壁面连续贯通。")
+        sc_lines.append("")
+
+    if slivers:
+        sc_lines.append("### %d. 建议一并清理的 %d 处极窄细条面（Sliver Faces）" % (sec_no, len(slivers)))
+        sec_no += 1
+        sc_lines.append("建议在 SpaceClaim 用 `Repair → Extra Edges / Small Faces / Merge Faces` 顺手清理以下位置：")
+        for k, sl in enumerate(slivers[:8], 1):
+            dia_s = ("（约 `Ø%.1f mm`）" % sl["est_dia_mm"]) if sl.get("est_dia_mm") else ""
+            sc_lines.append("%d. 坐标约 `%s`（分组 `%s`）：%s，边长 `%.1f mm`%s，面积 `%.4f mm²`，宽度 `%.5f mm`" % (
+                k, _fmt_coord(sl.get("centroid_mm")), ",".join(sl.get("ns") or []),
+                _stype_cn(sl.get("stype")), float(sl.get("max_edge_mm") or 0.0), dia_s,
+                float(sl.get("area_mm2") or 0.0), float(sl.get("approx_width_mm") or 0.0)
+            ))
+        sc_lines.append("")
+
+    if (not overlaps) and independent_blowups:
+        sc_lines.append("### %d. 局部异常密分区域（建议检查小圆角/窄隙）" % sec_no)
+        sec_no += 1
+        for k, bf in enumerate(independent_blowups[:5], 1):
+            sc_lines.append("%d. 坐标约 `%s`（分组 `%s`，%s）：生成 `%s` 个单元，实际均尺寸 `%.2f mm`" % (
+                k, _fmt_coord(bf.get("centroid_mm")), ",".join(bf.get("ns") or []),
+                _stype_cn(bf.get("stype")), "{:,}".format(int(bf.get("elem_count") or 0)),
+                float(bf.get("avg_elem_size_mm") or 0.0)
+            ))
+        sc_lines.append("")
+
+    sc_lines.append("### %d. 导出前核对要求" % sec_no)
+    if ns_sizes:
+        sc_lines.append("- 保留现有 Groups（Named Selections）：%s。" % "、".join("`%s`" % k for k in sorted(ns_sizes.keys())))
+    sc_lines.append("- 运行 `Check Geometry` 无报错；确认上述坐标处不再存在 0 mm 贴合双层平面，且无面积 `< 1 mm²` 的极窄细条面。")
+    spaceclaim_brief = "\n".join(sc_lines)
+
+    # ---- 5) 顶部一句话总结 ----
+    errs = sum(1 for i in items if "error" in (i.get("severity") or "").lower())
+    warns = sum(1 for i in items if "warning" in (i.get("severity") or "").lower())
+    sum_parts = []
+    if errs or warns:
+        sum_parts.append("共 %d 条报错、%d 条警告；%s。" % (errs, warns, stage_label))
+    else:
+        sum_parts.append("当前无报错消息；%s。" % stage_label)
+    if overlaps:
+        op0 = overlaps[0]
+        sum_parts.append("已精准定位直接元凶：%s 处存在零间隙背靠背重合面（面 %d / 面 %d，间距 %.4f mm，占全模型 %.1f%% 单元），需在 SpaceClaim 合并消除。" % (
+            _fmt_coord(op0.get("centroid_mm")), op0["f1"], op0["f2"],
+            float(op0.get("normal_gap_mm") or 0.0), float(op0.get("elem_share_pct") or 0.0)
+        ))
+    elif independent_blowups:
+        bf0 = independent_blowups[0]
+        sum_parts.append("检出局部异常密分面（面 %d，均尺寸 %.2f mm，%s 单元），建议检查对应位置小特征或放宽曲率角。" % (
+            bf0["id"], float(bf0.get("avg_elem_size_mm") or 0.0), "{:,}".format(int(bf0.get("elem_count") or 0))
+        ))
+    elif slivers:
+        sum_parts.append("未见重合面，但检出 %d 处极窄细条面，建议在 SpaceClaim 清理。" % len(slivers))
+    elif issues:
+        sum_parts.append("主要问题：「%s」。" % issues[0]["issue"])
+
+    return {
+        "ok": True,
+        "deep": True,
+        "elapsed_s": forensics.get("elapsed_s"),
+        "messages": items[:60],
+        "total": len(items),
+        "raw_total": forensics.get("raw_total"),
+        "skipped_old": forensics.get("skipped_old"),
+        "used_all_messages": bool(forensics.get("used_all_messages")),
+        "stage_info": stage_info,
+        "mesh": mesh_cfg,
+        "inspected_bodies": inspected,
+        "root_causes": root_causes,
+        "culprit_table": culprit_table,
+        "sliver_list": sliver_list,
+        "highlight_face_ids": primary_face_ids,
+        "sliver_face_ids": sliver_face_ids,
+        "spaceclaim_brief": spaceclaim_brief,
+        "issues": issues,
+        "bodies": body_advice[:20],
+        "summary": " ".join(sum_parts),
+    }
+
+
+def analyze_mesh_messages(deep=True):
+    """生成网格后或点「深度分析」：读取全部报错消息 + 深度几何/网格取证 + 给出具体修改意见"""
+    if deep:
+        fres = call_bridge("mesh_error_forensics", {"include_all_messages": True}, timeout=90)
+        if fres.get("ok"):
+            return _build_deep_mesh_analysis(fres)
+        # 若旧版代理不支持 mesh_error_forensics，自动退回基础消息分析
+        err_s = str(fres.get("error") or "")
+        if "未知命令" not in err_s:
+            # 非旧版本问题但出错时，仍尝试退回基础消息分析
+            pass
+
+    msg = call_bridge("mesh_messages", {"since": 0}, timeout=120)
     if not msg.get("ok"):
         return {"ok": False, "error": msg.get("error") or "读不到消息"}
     items = msg.get("items") or []
@@ -1048,8 +1881,8 @@ def _action_for(titles):
         return "先减半尺寸单划；不行改扫掠"
     if "单元质量差" in t:
         return "减小 20~30% 尺寸或开扫掠"
-    if "朝向异常" in t or "自相交" in t:
-        return "清理几何 / 虚拟拓扑"
+    if "朝向异常" in t or "自相交" in t or "自交" in t:
+        return "在 SpaceClaim 合并消除零间隙重合面 / 清理细条面"
     if "质量指标未达标" in t:
         return "放宽指标或减小尺寸"
     if "最小尺寸" in t:
@@ -1202,7 +2035,10 @@ SCRIPT_STATE = os.path.join(os.environ.get("APPDATA", ""),
                             r"Ansys\v221\ACT\preferences",
                             "ScriptStateMechanical_NewScripting.json")
 
-CONNECT_CODE = 'execfile("D:/ai/meshkit/app/bridge_agent.py")'
+CONNECT_CODE = MECH_CONNECT_CMD if "MECH_CONNECT_CMD" in globals() else (
+    'import os;os.environ["MESHKIT_ROOT"]=r"%s";execfile(r"%s")'
+    % (ROOT, os.path.join(APP_DIR, "bridge_agent.py").replace("\\", "/"))
+)
 
 
 def _ensure_script_state():
@@ -1227,10 +2063,11 @@ def _ensure_script_state():
                          "FilePath": "", "Edited": False,
                          "BreakPoints": [], "OnDisk": False}
         item = user[key]
+        cmd = globals().get("MECH_CONNECT_CMD") or CONNECT_CODE
         code = (item.get("Code") or "").strip()
-        if "bridge_agent" in code:
+        if "bridge_agent" in code and "MESHKIT_ROOT" in code:
             return True
-        item["Code"] = CONNECT_CODE
+        item["Code"] = cmd
         item["Edited"] = False
         with open(SCRIPT_STATE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
@@ -1272,7 +2109,8 @@ def _scripting_pane_rect(pid):
 MUTATING_OPS = {
     "apply", "mesh", "group_geometry", "ungroup_folders", "rename_bodies",
     "fix_body", "fix_failed", "quality_run", "set_local_defeature",
-    "save_project", "op_apply", "regroup",
+    "save_project", "op_apply", "regroup", "apply_ns_refinement",
+    "modify_contacts",
 }
 
 
@@ -1524,9 +2362,8 @@ def _foreground_mech_pid():
 
 
 def ensure_target_front(strict=True):
-    """确保目标实例在前台
+    """确保目标实例可用（现代架构通过 PID 专属 IPC 通信，不再依赖前台抢焦点）
        返回 dict: {ok, switched, front_before, front_after}
-       strict=True 且最终不在前台 → ok=False（调用方应拒绝执行）
     """
     tgt = target_pid()
     if not tgt:
@@ -1536,24 +2373,21 @@ def ensure_target_front(strict=True):
     if front == tgt:
         return {"ok": True, "switched": False, "front_before": front,
                 "front_after": front}
+    # 浏览器或其它非 Mechanical 窗口在前台时，IPC 仍精确投递到 cmd_<tgt>.json，绝不拦截
+    if front is None:
+        return {"ok": True, "switched": False, "front_before": None,
+                "front_after": None}
+    # 仅当另一个 Mechanical 实例在前台时尝试切到目标实例（失败也不阻断 PID 精准 IPC）
     switched = False
     try:
-        if _activate_window(int(tgt)) == "ok":
+        if bool(_activate_window(int(tgt))):
             switched = True
     except Exception:
         pass
-    time.sleep(0.35)
+    time.sleep(0.2)
     after = _foreground_mech_pid()
-    if after == tgt:
-        return {"ok": True, "switched": switched, "front_before": front,
-                "front_after": after}
-    if not strict:
-        return {"ok": True, "switched": switched, "front_before": front,
-                "front_after": after}
-    return {"ok": False, "switched": switched, "front_before": front,
-            "front_after": after,
-            "error": "目标实例不在前台（前台是 %s），已阻止本次写操作"
-                     % (after if after else "其它窗口")}
+    return {"ok": True, "switched": switched, "front_before": front,
+            "front_after": after}
 
 
 _CACHE = {}
@@ -1924,7 +2758,7 @@ def _lights_from_controls(cats):
 
 
 def _flags_path(key=None):
-    return os.path.join(APP_DIR, "model_flags__%s.json" % (key or _model_key()))
+    return os.path.join(APP_DIR, "model_flags__%s.json" % _scoped_model_key(key))
 
 
 def _flags_load():
@@ -1989,70 +2823,137 @@ def _mech_busy():
         pass
     return ""
 
-def _mech_auto_connect(pid):
-    """安全版：只激活/最大化/开面板/Ctrl+F5，不盲粘贴"""
+def _uia_invoke_or_rect(pid, name_pattern, exact=False, timeout=12):
+    """通过 UIA 查找并直接 Invoke/Select 指定控件，失败时返回其屏幕物理像素坐标 (x, y, w, h)"""
+    try:
+        cmp_expr = ("$nm -eq '%s'" % name_pattern) if exact else ("$nm -match '%s'" % name_pattern)
+        ps = (
+            "Add-Type -AssemblyName UIAutomationClient;"
+            "Add-Type -AssemblyName UIAutomationTypes;"
+            "$AE=[System.Windows.Automation.AutomationElement];"
+            "$root=$AE::RootElement;"
+            "$all=$root.FindAll([System.Windows.Automation.TreeScope]::Children,"
+            "[System.Windows.Automation.Condition]::TrueCondition);"
+            "foreach($w in $all){ if($w.Current.ProcessId -eq %d){"
+            " $kids=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,"
+            "[System.Windows.Automation.Condition]::TrueCondition);"
+            " foreach($k in $kids){"
+            "  $nm=$k.Current.Name;"
+            "  if(%s){"
+            "   $inv=$null;"
+            "   if($k.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$inv)){"
+            "    $inv.Invoke(); Write-Output 'INVOKED'; exit 0"
+            "   }"
+            "   $sel=$null;"
+            "   if($k.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$sel)){"
+            "    $sel.Select(); Write-Output 'SELECTED'; exit 0"
+            "   }"
+            "   $r=$k.Current.BoundingRectangle;"
+            "   if($r.Width -gt 0 -and $r.Height -gt 0){"
+            "    Write-Output ('RECT|' + [int]$r.X + '|' + [int]$r.Y + '|' + [int]$r.Width + '|' + [int]$r.Height); exit 0"
+            "   }"
+            "  }"
+            " }"
+            " break } }"
+        ) % (int(pid), cmp_expr)
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, timeout=timeout, creationflags=0x08000000)
+        out = (r.stdout or b"").decode("mbcs", "ignore").strip()
+        if "INVOKED" in out or "SELECTED" in out:
+            return {"ok": True, "action": "uia"}
+        for ln in out.splitlines():
+            if ln.startswith("RECT|"):
+                parts = ln.split("|")
+                if len(parts) == 5:
+                    return {"ok": True, "action": "rect",
+                            "rect": (int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4]))}
+        return {"ok": False}
+    except Exception:
+        return {"ok": False}
+
+
+def _click_phys(x, y):
     import ctypes
-    import ctypes.wintypes as wt
-
     user32 = ctypes.windll.user32
-    k32 = ctypes.windll.kernel32
+    user32.SetCursorPos(int(x), int(y))
+    time.sleep(0.15)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)
+    time.sleep(0.08)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)
+    time.sleep(0.25)
 
-    class RECT(ctypes.Structure):
-        _fields_ = [("L", ctypes.c_long), ("T", ctypes.c_long),
-                    ("R", ctypes.c_long), ("B", ctypes.c_long)]
 
-    def find_win():
-        res = []
+def _send_chord(mod_vk, key_vk):
+    import ctypes
+    user32 = ctypes.windll.user32
+    user32.keybd_event(mod_vk, 0, 0, 0)
+    time.sleep(0.06)
+    user32.keybd_event(key_vk, 0, 0, 0)
+    time.sleep(0.08)
+    user32.keybd_event(key_vk, 0, 2, 0)
+    time.sleep(0.06)
+    user32.keybd_event(mod_vk, 0, 2, 0)
+    time.sleep(0.25)
 
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
-        def cb(h, l):
-            p = wt.DWORD()
-            user32.GetWindowThreadProcessId(h, ctypes.byref(p))
-            if p.value == int(pid) and user32.IsWindowVisible(h):
-                r = RECT()
-                user32.GetWindowRect(h, ctypes.byref(r))
-                if r.R - r.L > 800 and r.B - r.T > 600:
-                    res.append((h, r.L, r.T, r.R - r.L, r.B - r.T))
-            return True
 
-        user32.EnumWindows(cb, 0)
-        return max(res, key=lambda x: x[3] * x[4]) if res else None
+def _mech_auto_connect(pid):
+    """网页一键自动连接 Mechanical（依赖幂等版 bridge_agent.py）：
+       1) 激活窗口
+       2) 优先通过 UIA 触发 MeshKit_Check / 加载桥接 按钮
+       3) 否则打开 Automation -> Scripting，聚焦代码区，粘贴命令并 Ctrl+F5（或点击 Run Script）
+    """
+    pid = int(pid)
+    cmd = globals().get("MECH_CONNECT_CMD") or CONNECT_CODE
 
     def agent_file():
-        return os.path.join(APP_DIR, "ipc", "agents", "%d.json" % int(pid))
+        return os.path.join(APP_DIR, "ipc", "agents", "%d.json" % pid)
 
-    def registered():
+    def registered(max_age=18.0):
         f = agent_file()
         if not os.path.isfile(f):
             return False
         try:
-            return _pid_alive(int(pid))
+            age = time.time() - os.path.getmtime(f)
+            return age < max_age and _pid_alive(pid)
         except Exception:
-            return True
+            return False
 
-    win = find_win()
-    if not win:
-        return {"ok": False, "stage": "找不到窗口"}
-    h, L, T, W, H = win
+    def wait_registered(sec=6.0):
+        deadline = time.time() + sec
+        while time.time() < deadline:
+            if registered():
+                return True
+            time.sleep(0.5)
+        return False
 
-    # 1) 激活 + 最大化
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.keybd_event(0x12, 0, 2, 0)
-    time.sleep(0.12)
-    cur = k32.GetCurrentThreadId()
-    tgt = user32.GetWindowThreadProcessId(h, None)
-    user32.AttachThreadInput(cur, tgt, True)
-    user32.BringWindowToTop(h)
-    user32.SetForegroundWindow(h)
-    user32.AttachThreadInput(cur, tgt, False)
+    if registered():
+        return {"ok": True, "stage": "已在线"}
+
+    # 1) 激活 Mechanical 窗口
+    act = _activate_window(pid)
+    if act == "nowin":
+        return {"ok": False, "stage": "找不到窗口",
+                "error": "未找到 Mechanical 主窗口（请确认窗口未关闭）"}
     time.sleep(0.35)
+
+    # 2) 快捷路径：若已装 MeshKit_Check / 加载桥接 按钮，直接 UIA 触发
     try:
-        user32.ShowWindow(h, 3)      # 最大化
-        time.sleep(0.8)
+        btn_hit = _uia_invoke_or_rect(pid, "MeshKit_Check|加载桥接", exact=False, timeout=8)
+        if btn_hit.get("ok"):
+            if btn_hit.get("action") == "rect":
+                rx, ry, rw, rh = btn_hit["rect"]
+                _click_phys(rx + rw // 2, ry + rh // 2)
+            if wait_registered(5.0):
+                return {"ok": True, "stage": "工具栏按钮自动连接"}
     except Exception:
         pass
 
-    # 2) 确保 Scripting 面板
+    # 3) 写入脚本状态文件并确保 Scripting 面板打开
+    try:
+        _ensure_script_state()
+    except Exception:
+        pass
+
     if not _scripting_pane_open(pid):
         _open_scripting_pane(pid)
         time.sleep(1.0)
@@ -2061,79 +2962,70 @@ def _mech_auto_connect(pid):
             time.sleep(1.0)
     if not _scripting_pane_open(pid):
         return {"ok": False, "stage": "面板未打开",
-                "error": "无法自动打开 Scripting 面板，请手动打开后按 Ctrl+F5"}
+                "error": "无法自动打开 Scripting 面板，请手动点 Automation → Scripting 后再试"}
 
-    # 2.5) 确保脚本状态里有加载命令（新开的 Mechanical 也能读到）
+    # 4) 直接聚焦 Scripting 代码区 → 粘贴最新命令 → Ctrl+F5 执行
+    _set_clipboard(cmd)
+    rect = _scripting_pane_rect(pid)
+    if rect and len(rect) == 4 and rect[2] > 60 and rect[3] > 60:
+        rx, ry, rw, rh = rect
+        # server.py 已启用 Per-Monitor DPI-Aware v2，UIA 坐标即物理屏幕坐标
+        cx = int(rx + rw * 0.5)
+        cy = int(ry + min(max(rh * 0.30, 90), 220))
+        _click_phys(cx, cy)
+        time.sleep(0.25)
+        _send_chord(0x11, 0x41)   # Ctrl+A
+        _send_chord(0x11, 0x56)   # Ctrl+V
+        time.sleep(0.25)
+        _send_chord(0x11, 0x74)   # Ctrl+F5
+        if wait_registered(7.0):
+            return {"ok": True, "stage": "Scripting 自动粘贴并运行成功"}
+
+    # 5) 兜底：尝试直接发 Ctrl+F5 或 UIA 点击 Run Script
+    _send_chord(0x11, 0x74)
+    if wait_registered(4.0):
+        return {"ok": True, "stage": "Ctrl+F5 运行成功"}
+
     try:
-        _ensure_script_state()
+        run_hit = _uia_invoke_or_rect(pid, "Run Script", exact=False, timeout=8)
+        if run_hit.get("ok"):
+            if run_hit.get("action") == "rect":
+                rx, ry, rw, rh = run_hit["rect"]
+                _click_phys(rx + rw // 2, ry + rh // 2)
+            if wait_registered(5.0):
+                return {"ok": True, "stage": "Run Script 按钮运行成功"}
     except Exception:
         pass
 
-    # 3) Ctrl+F5 运行（编辑器里有上次的命令，Ctrl+F5 直接跑）
-    for attempt in range(3):
-        user32.keybd_event(0x11, 0, 0, 0)
-        time.sleep(0.07)
-        user32.keybd_event(0x74, 0, 0, 0)
-        time.sleep(0.08)
-        user32.keybd_event(0x74, 0, 2, 0)
-        time.sleep(0.07)
-        user32.keybd_event(0x11, 0, 2, 0)
-        time.sleep(0.6)
-        for _ in range(5):
-            if registered():
-                return {"ok": True, "stage": "已连接", "attempt": attempt + 1}
-            time.sleep(1.0)
-
-    # 3.5) 兜底：往编辑区粘贴一次命令再 Ctrl+F5
-    rect = _scripting_pane_rect(pid)
-    if rect:
-        try:
-            win = find_win()
-            if win:
-                h2, L2, T2, W2, H2 = win
-                # UIA 矩形是物理像素，窗口矩形是逻辑像素 → 换算
-                scale = (W2 / float(W2)) if W2 else 1.0
-                px = rect[0] - _win_origin_phys_x(pid)
-                py = rect[1] - _win_origin_phys_y(pid)
-                # 点击面板内靠上位置（避开标题栏/工具条）
-                cx = int(px / 2 + 80)
-                cy = int(py / 2 + 120)
-                user32.SetCursorPos(L2 + cx, T2 + cy)
-                time.sleep(0.3)
-                user32.mouse_event(0x0002, 0, 0, 0, 0)
-                time.sleep(0.1)
-                user32.mouse_event(0x0004, 0, 0, 0, 0)
-                time.sleep(0.5)
-                _set_clipboard(CONNECT_CODE)
-                for mod, vk in ((0x11, 0x41), (0x11, 0x56)):
-                    user32.keybd_event(mod, 0, 0, 0)
-                    time.sleep(0.06)
-                    user32.keybd_event(vk, 0, 0, 0)
-                    time.sleep(0.06)
-                    user32.keybd_event(vk, 0, 2, 0)
-                    time.sleep(0.06)
-                    user32.keybd_event(mod, 0, 2, 0)
-                    time.sleep(0.3)
-                user32.keybd_event(0x11, 0, 0, 0)
-                time.sleep(0.06)
-                user32.keybd_event(0x74, 0, 0, 0)
-                time.sleep(0.08)
-                user32.keybd_event(0x74, 0, 2, 0)
-                time.sleep(0.06)
-                user32.keybd_event(0x11, 0, 2, 0)
-                for _ in range(8):
-                    time.sleep(1.0)
-                    if registered():
-                        return {"ok": True, "stage": "粘贴后已连接"}
-        except Exception:
-            pass
-
     return {"ok": False, "stage": "运行后仍未连接",
-            "error": "已自动激活并发送 Ctrl+F5，但代理仍未注册。"
-                     "请在 Scripting 面板里点一下代码区，再按 Ctrl+F5"}
+            "error": "已自动打开 Scripting 并尝试运行，但代理仍未上线。"
+                     "请在 Mechanical 的 Scripting 代码区点一下，按 Ctrl+V 和 Ctrl+F5"}
+
 
 def _open_scripting_pane(pid):
-    """点 Automation 标签下的 Scripting 按钮（窗口相对坐标 155,76）"""
+    """优先通过 UIA 切到 Automation 标签并点击 Scripting 按钮；失败时回退相对坐标"""
+    try:
+        _activate_window(pid)
+        time.sleep(0.25)
+        # 1) 先切到 Automation 选项卡
+        tab = _uia_invoke_or_rect(pid, "Automation", exact=True, timeout=8)
+        if tab.get("ok"):
+            if tab.get("action") == "rect":
+                rx, ry, rw, rh = tab["rect"]
+                _click_phys(rx + rw // 2, ry + rh // 2)
+            time.sleep(0.45)
+        # 2) 再点击 Scripting 按钮
+        btn = _uia_invoke_or_rect(pid, "Scripting", exact=True, timeout=8)
+        if btn.get("ok"):
+            if btn.get("action") == "rect":
+                rx, ry, rw, rh = btn["rect"]
+                _click_phys(rx + rw // 2, ry + rh // 2)
+            time.sleep(1.0)
+            return "ok"
+    except Exception:
+        pass
+
+    # 3) 兜底：按相对坐标点击
     try:
         import ctypes
         import ctypes.wintypes as wt
@@ -2162,12 +3054,8 @@ def _open_scripting_pane(pid):
         h, L, T = found[0]
         user32.SetForegroundWindow(h)
         time.sleep(0.3)
-        user32.SetCursorPos(L + 155, T + 76)
-        time.sleep(0.25)
-        user32.mouse_event(0x0002, 0, 0, 0, 0)
-        time.sleep(0.1)
-        user32.mouse_event(0x0004, 0, 0, 0, 0)
-        time.sleep(1.2)
+        _click_phys(L + 155, T + 76)
+        time.sleep(1.0)
         return "ok"
     except Exception as e:
         return "err:%s" % str(e)[:40]
@@ -2290,8 +3178,34 @@ def _set_clipboard(text):
         return False
 
 
+def _mech_addin_status():
+    try:
+        addin_dir = os.path.join(APP_DIR, "mech_addin")
+        if addin_dir not in sys.path:
+            sys.path.insert(0, addin_dir)
+        import install_mech_addin
+        return install_mech_addin.status()
+    except Exception as e:
+        return {"ok": False, "installed": False, "error": str(e)[:120]}
+
+
+def _mech_addin_install():
+    try:
+        addin_dir = os.path.join(APP_DIR, "mech_addin")
+        if addin_dir not in sys.path:
+            sys.path.insert(0, addin_dir)
+        import install_mech_addin
+        return install_mech_addin.install(root_dir=ROOT)
+    except Exception as e:
+        return {"ok": False, "installed": False, "error": str(e)[:160]}
+
+
 def connect_instance(pid):
-    """已连接→切换；未连接→激活窗口 + 命令进剪贴板，返回引导信息"""
+    """新版连接（摒弃 UIA/模拟按键/像素点击）：
+       1) 实例已在线 → 立即切换目标并清缓存
+       2) 实例刚打开 → 短暂等待 2.5s 让 Mechanical 原生 ACT 插件（MeshKitBridge）完成自连
+       3) 仍未在线 → 返回原生插件状态 + 一键安装引导（同时复制兜底命令到剪贴板）
+    """
     pid = int(pid)
     for proc in _list_mech_procs():
         if proc["pid"] == pid:
@@ -2299,37 +3213,16 @@ def connect_instance(pid):
     else:
         return {"ok": False, "error": "该 Mechanical 进程不存在（可能已关闭）"}
 
-    # 已连接：直接切换
-    for a in (_agents_raw() if "_agents_raw" in globals() else []):
-        try:
-            if int(a.get("pid")) == pid and _pid_alive(pid):
-                try:
-                    _TARGET["pid"] = int(pid)
-                    _target_save(int(pid))
-                except Exception:
-                    pass
-                try:
-                    cfg = load_config()
-                    cfg["target_pid"] = int(pid)
-                    save_config(cfg)
-                except Exception:
-                    pass
-                return {"ok": True, "connected": True, "pid": pid,
-                        "message": "已切换到该实例"}
-        except Exception:
-            pass
+    def _is_online():
+        for a in (_agents_raw() if "_agents_raw" in globals() else []):
+            try:
+                if int(a.get("pid")) == pid and _pid_alive(pid):
+                    return True
+            except Exception:
+                pass
+        return False
 
-    # 未连接：只做"激活窗口 + 打开面板 + 复制命令"，不自动敲 Ctrl+F5
-    clip = _set_clipboard(MECH_CONNECT_CMD)
-    auto = {"ok": False, "stage": "等待手动加载",
-            "error": "为避免重复启动定时器导致 Mechanical 闪退，连接不再自动执行脚本"}
-    try:
-        act = _activate_window(pid)
-        if act == "ok" and not _scripting_pane_open(pid):
-            _open_scripting_pane(pid)
-    except Exception:
-        pass
-    if auto.get("ok"):
+    def _select_target(msg, stage="已在线"):
         try:
             _TARGET["pid"] = int(pid)
             _target_save(int(pid))
@@ -2341,17 +3234,40 @@ def connect_instance(pid):
             save_config(cfg)
         except Exception:
             pass
+        try:
+            cache_invalidate()
+        except Exception:
+            pass
         return {"ok": True, "connected": True, "pid": pid,
-                "message": "已自动连接并切换",
-                "stage": auto.get("stage")}
-    act = "ok"
-    pane = "ready"
+                "message": msg, "stage": stage}
+
+    if _is_online():
+        return _select_target("已切换到该 Mechanical 实例", "已在线")
+
+    # 若刚打开 Mechanical，等待原生 ACT 扩展（MeshKitBridge）完成 1.5s 延迟自连
+    deadline = time.time() + 2.5
+    while time.time() < deadline:
+        time.sleep(0.5)
+        if _is_online():
+            return _select_target("Mechanical 原生插件已自动连接并切换", "原生插件自连")
+
+    clip = _set_clipboard(MECH_CONNECT_CMD)
+    st = _mech_addin_status()
+    installed = bool(st.get("installed"))
+    if installed:
+        msg = ("该 Mechanical 实例尚未加载桥接。原生自动连接插件已安装："
+               "若为首次使用，请在 Workbench 菜单 Extensions → Manage Extensions 勾选 "
+               "MeshKitBridge（Load as default）；当前窗口也可直接点工具栏「重载桥接」"
+               "或在 Scripting 粘贴命令按 Ctrl+F5。")
+    else:
+        msg = ("该 Mechanical 实例尚未连接。请点下方「一键安装 Mechanical 自动连接插件」"
+               "（类似 SpaceClaim 插件，安装后每次打开 Mechanical 自动连接，不再需要手动操作）。")
     return {"ok": True, "connected": False, "pid": pid,
-            "activated": "ok", "pane": pane, "clipboard": clip,
-            "stage": auto.get("stage"),
+            "clipboard": clip,
+            "addin_installed": installed,
+            "stage": "插件已安装-待启用" if installed else "未安装原生插件",
             "command": MECH_CONNECT_CMD,
-            "message": "已激活该窗口并把命令放进剪贴板。请在它的 Scripting 面板里按一次 Ctrl+F5"
-                       "（只需一次；重复执行会堆叠定时器导致闪退）"}
+            "message": msg}
 
 
 # ============================================================================
@@ -2360,16 +3276,20 @@ def connect_instance(pid):
 KB_PATH = os.path.join(APP_DIR, "presets_kb.json")
 
 
+def _kb_path():
+    return os.path.join(APP_DIR, "presets_kb_tank.json" if current_mode() == "tank" else "presets_kb.json")
+
+
 def _kb_load():
     try:
-        with open(KB_PATH, encoding="utf-8") as f:
+        with open(_kb_path(), encoding="utf-8") as f:
             return json.load(f) or {"packs": [], "enabled": []}
     except Exception:
         return {"packs": [], "enabled": []}
 
 
 def _kb_save(d):
-    with open(KB_PATH, "w", encoding="utf-8") as f:
+    with open(_kb_path(), "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
 
 
@@ -2722,25 +3642,28 @@ def categories_from_recognition(fast=False):
     if not lb.get("ok"):
         return {"ok": False, "error": lb.get("error") or "读不到体"}
     bodies = lb.get("bodies") or []
-    rec = geo_recognize.recognize(bodies, kb_extra_rules())
+    rec = _recognize_bodies(bodies)
     groups = merge_custom_groups(rec.get("groups") or {})   # 叠加人工分组
     if not groups:
         return {"ok": False, "error": "识别结果为空"}
 
-    # 模型已有 Geometry 分组时，以分组为准（保证类别与图形一致）
+    # 仅当模型里实际已建有 Geometry 分组文件夹时，才以 Geometry 分组为准
+    # （避免单储罐等未建文件夹的新模型被覆盖成"未分组"）
     try:
         _gg = call_bridge("geom_groups", timeout=300)
-        _g = {}
-        _allnames = set(b.get("name") for b in bodies)
-        for _x in (_gg.get("groups") or []):
-            _ns = [n for n in (_x.get("bodies") or []) if n in _allnames]
-            if _ns:
-                _g[_x.get("name")] = _ns
-        _un = [n for n in (_gg.get("ungrouped") or []) if n in _allnames]
-        if _un:
-            _g.setdefault("未分组", []).extend(_un)
-        if _g and sum(len(v) for v in _g.values()) == len(bodies):
-            groups = _g
+        _gg_folders = _gg.get("groups") or []
+        if _gg_folders:
+            _g = {}
+            _allnames = set(b.get("name") for b in bodies)
+            for _x in _gg_folders:
+                _ns = [n for n in (_x.get("bodies") or []) if n in _allnames]
+                if _ns:
+                    _g[_x.get("name")] = _ns
+            _un = [n for n in (_gg.get("ungrouped") or []) if n in _allnames]
+            if _un:
+                _g.setdefault("未分组", []).extend(_un)
+            if _g and sum(len(v) for v in _g.values()) == len(bodies):
+                groups = _g
     except Exception:
         pass
 
@@ -3184,9 +4107,7 @@ def scan_groups():
                 "error": lb.get("error") or "读不到体"}
     bodies = lb.get("bodies") or []
     try:
-        sys.path.insert(0, APP_DIR)
-        import geo_recognize
-        r = geo_recognize.recognize(bodies, kb_extra_rules())
+        r = _recognize_bodies(bodies)
         groups = merge_custom_groups(r.get("groups") or {})
         return {"ok": True, "groups": groups,
                 "total": r.get("total") or len(bodies),
@@ -3629,8 +4550,9 @@ def _call_bridge_impl(op: str, payload: dict | None = None, timeout: float | Non
 READ_OPS = frozenset((
     "ping", "status", "list_bodies", "geom_groups", "read_plan",
     "scan_categories", "validate_controls", "body_counts", "failed_detail",
-    "mesh_messages", "diagnose", "quality_metrics", "get_params",
+    "mesh_messages", "mesh_error_forensics", "diagnose", "quality_metrics", "get_params",
     "probe_tree", "probe_geom_groups", "project_info", "probe_ctrl_scope",
+    "list_named_selections",
 ))
 
 
@@ -3794,6 +4716,223 @@ SCDM_JOB = os.path.join(SCDM_TEMP, "meshkit_scdm_job.json")
 SCDM_RESULT = os.path.join(SCDM_TEMP, "meshkit_scdm_result.json")
 
 
+SCDM_LIVE_CMD = os.path.join(SCDM_TEMP, "meshkit_scdm_live_cmd.json")
+SCDM_LIVE_RES = os.path.join(SCDM_TEMP, "meshkit_scdm_live_res.json")
+SCDM_LIVE_STATE = os.path.join(SCDM_TEMP, "meshkit_scdm_live_state.json")
+SCDM_LIVE_SCRIPT = os.path.join(SCDM_TEMP, "meshkit_scdm_live_agent.py")
+
+
+def _read_json_utf8sig(path):
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _win_pid_alive(pid):
+    try:
+        pid = int(pid or 0)
+        if pid <= 0:
+            return False
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong(0)
+            if k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return code.value == 259  # STILL_ACTIVE
+            return True
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def scdm_live_status(max_age=15.0, target_pid=0):
+    """检查 SpaceClaim 实时联动代理心跳（全走 %TEMP%，支持按 PID 路由与长脚本期间活体进程兜底）"""
+    cmd_str = 'execfile(r"%s")' % SCDM_LIVE_SCRIPT
+    state_path = SCDM_LIVE_STATE
+    if target_pid:
+        pid_path = os.path.join(os.path.dirname(SCDM_LIVE_STATE),
+                                "meshkit_scdm_live_state_%d.json" % int(target_pid))
+        if os.path.isfile(pid_path):
+            state_path = pid_path
+    d = _read_json_utf8sig(state_path)
+    if not d:
+        return {"ok": True, "online": False, "cmd": cmd_str}
+    try:
+        ts = time.mktime(time.strptime(d.get("ts") or "", "%Y-%m-%d %H:%M:%S"))
+        age = time.time() - ts
+    except Exception:
+        age = 9999.0
+    pid = d.get("pid")
+    online = (age <= max_age) or (age <= 300.0 and _win_pid_alive(pid))
+    return {
+        "ok": True,
+        "online": online,
+        "age": round(age, 1),
+        "pid": pid,
+        "version": d.get("version"),
+        "mode": d.get("mode"),
+        "doc": d.get("doc"),
+        "cmd": cmd_str,
+    }
+
+
+_SCDM_LIVE_LOCK = threading.Lock()
+_SCDM_HL_GEN_LOCK = threading.Lock()
+_SCDM_HL_GEN = 0
+
+
+def _write_json_atomic(path, obj):
+    tmp = path + "." + uuid.uuid4().hex[:6] + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def scdm_live_highlight(dims_list=None, mode="", tol_mm=0.6, timeout=6.0, bboxes=None, target_pid=0):
+    """向 SpaceClaim 实时联动代理发送高亮指令（加锁串行 + 最新优先防踩踏，0.2s 内同步高亮）"""
+    global _SCDM_HL_GEN
+    with _SCDM_HL_GEN_LOCK:
+        _SCDM_HL_GEN += 1
+        my_gen = _SCDM_HL_GEN
+
+    st = scdm_live_status(target_pid=target_pid)
+    if not st.get("online"):
+        cmd_str = st.get("cmd") or ('execfile(r"%s")' % SCDM_LIVE_SCRIPT)
+        copied = False
+        try:
+            copied = bool(_set_clipboard(cmd_str))
+        except Exception:
+            pass
+        return {"ok": False, "offline": True, "cmd": cmd_str, "clipboard": copied,
+                "error": "SpaceClaim 实时联动代理未启动"}
+
+    with _SCDM_LIVE_LOCK:
+        # 若排队期间已有更新的高亮请求到达，直接跳过本次旧请求，避免覆盖最新选中
+        if my_gen != _SCDM_HL_GEN:
+            return {"ok": True, "superseded": True, "matched": 0}
+        try:
+            if os.path.isfile(SCDM_LIVE_RES):
+                os.remove(SCDM_LIVE_RES)
+        except Exception:
+            pass
+        seq = uuid.uuid4().hex[:12]
+        payload = {"mode": mode or "", "tol_mm": float(tol_mm or 0.6)}
+        if dims_list:
+            payload["dims_list"] = dims_list
+        if bboxes:
+            payload["bboxes"] = bboxes
+        cmd_obj = {"seq": seq, "op": "highlight", "payload": payload}
+        if target_pid:
+            cmd_obj["target_pid"] = int(target_pid)
+        _write_json_atomic(SCDM_LIVE_CMD, cmd_obj)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            time.sleep(0.05)
+            res = _read_json_utf8sig(SCDM_LIVE_RES)
+            if res and res.get("seq") == seq:
+                return res
+        return {"ok": False, "timeout": True, "error": "SpaceClaim 实时联动响应超时"}
+
+
+def scdm_live_cmd(op, payload=None, timeout=15.0, target_pid=0):
+    """通用向 SpaceClaim 实时插件发送命令（加锁串行 + target_pid 多窗口路由）"""
+    st = scdm_live_status(target_pid=target_pid)
+    if not st.get("online"):
+        return {"ok": False, "offline": True, "error": "SpaceClaim 实时插件未在线"}
+    with _SCDM_LIVE_LOCK:
+        try:
+            if os.path.isfile(SCDM_LIVE_RES):
+                os.remove(SCDM_LIVE_RES)
+        except Exception:
+            pass
+        seq = uuid.uuid4().hex[:12]
+        cmd_obj = {"seq": seq, "op": op, "payload": payload or {}}
+        if target_pid:
+            cmd_obj["target_pid"] = int(target_pid)
+        _write_json_atomic(SCDM_LIVE_CMD, cmd_obj)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            time.sleep(0.08)
+            res = _read_json_utf8sig(SCDM_LIVE_RES)
+            if res and res.get("seq") == seq:
+                return res
+        return {"ok": False, "timeout": True, "error": "SpaceClaim 实时插件响应超时"}
+
+
+def scdm_live_suppress(dims_list=None, suppress=True, hide=True, tol_mm=0.6, target_pid=0, bboxes=None):
+    """优先走实时插件完成抑制/取消抑制并保存（支持精确 bboxes 与 target_pid 多窗口路由），同时即时刷新缓存分类表"""
+    dims = dims_list or []
+    boxes = bboxes or []
+    if not dims and not boxes:
+        return {"ok": False, "error": "未指定规格组或目标包围盒"}
+    op = "suppress" if suppress else "unsuppress"
+    cmd_payload = {"dims_list": dims, "hide": bool(hide), "tol_mm": float(tol_mm or 0.6)}
+    if boxes:
+        cmd_payload["bboxes"] = boxes
+    r = scdm_live_cmd(op, cmd_payload, timeout=25.0, target_pid=target_pid)
+    if not r.get("ok"):
+        return r
+    if r.get("ok"):
+        _invalidate_scdm_mesh_cache()
+    sv = scdm_live_cmd("save", {}, timeout=40.0, target_pid=target_pid)
+    # 同步刷新本地缓存的 meshkit_scdm_result.json 并重算分类汇总
+    updated_scan = None
+    try:
+        d = _read_json(SCDM_RESULT)
+        if d and d.get("parts"):
+            targets = [sorted([float(v) for v in x]) for x in dims if len(x) == 3]
+            t_boxes = [[float(v) for v in b] for b in boxes if len(b) == 6]
+            for it in d["parts"]:
+                if t_boxes:
+                    bb = it.get("bbox")
+                    if not bb:
+                        continue
+                    mn, mx = bb["min"], bb["max"]
+                    for tb in t_boxes:
+                        if (abs(mn[0] - tb[0]) <= 3.0 and abs(mn[1] - tb[1]) <= 3.0 and abs(mn[2] - tb[2]) <= 3.0
+                                and abs(mx[0] - tb[3]) <= 3.0 and abs(mx[1] - tb[4]) <= 3.0 and abs(mx[2] - tb[5]) <= 3.0):
+                            it["suppressed"] = bool(suppress)
+                            break
+                else:
+                    dm = it.get("dims")
+                    if not dm:
+                        continue
+                    sd = sorted(dm)
+                    for t in targets:
+                        if all(abs(sd[k] - t[k]) <= float(tol_mm or 0.6) for k in range(3)):
+                            it["suppressed"] = bool(suppress)
+                            break
+            # 复用 scdm_batch.py 里的 build_scan_summary 重算结构类别
+            src = open(SCDM_BATCH_SCRIPT, "r", encoding="utf-8").read()
+            cut = src.find("\ntry:\n    main()")
+            ns = {"__name__": "scdm_batch_lib"}
+            exec(compile(src[:cut], SCDM_BATCH_SCRIPT, "exec"), ns)
+            d["scan_summary"] = ns["build_scan_summary"](d["parts"])
+            _write_json(SCDM_RESULT, d)
+            updated_scan = d
+    except Exception:
+        pass
+    out = {
+        "ok": True,
+        "live": True,
+        "suppress": bool(suppress),
+        "suppress_result": {"matched": r.get("matched", 0), "changed": r.get("changed", 0), "saved": bool(sv.get("saved"))},
+    }
+    if updated_scan:
+        out["parts"] = updated_scan.get("parts")
+        out["scan_summary"] = updated_scan.get("scan_summary")
+        out["body_count"] = updated_scan.get("body_count")
+        out["model"] = updated_scan.get("model")
+        out["doc"] = updated_scan.get("doc")
+    return out
+
+
 def scdm_exe():
     """定位 SpaceClaim.exe"""
     root = os.environ.get("AWP_ROOT221") or os.environ.get("AWP_ROOT")
@@ -3864,30 +5003,190 @@ def scdm_models(limit=30, refresh=False):
     return out
 
 
+def _write_scdm_report(d, model, tol_mm, max_gap_mm):
+    """将 SpaceClaim 体检结果写成 Markdown 报告到 reports/ 目录"""
+    try:
+        os.makedirs(REPORTS_DIR, exist_ok=True)
+        base = os.path.splitext(os.path.basename(model or d.get("doc") or "model"))[0]
+        safe = re.sub(r'[\\/:*?"<>|\s]+', '_', base).strip('_') or "model"
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        fname = u"体检_%s_%s.md" % (safe, ts)
+        fpath = os.path.join(REPORTS_DIR, fname)
+
+        sym = d.get("symmetry") or {}
+        pairs = d.get("pairs") or {}
+        issues = sym.get("issues") or []
+        gaps = pairs.get("gaps") or []
+        interf = pairs.get("interference") or []
+        isum = pairs.get("interference_summary") or {}
+        parts = d.get("parts") or []
+
+        def _fmt_pt(pt):
+            if not pt:
+                return "—"
+            return "(%s)" % ", ".join(str(x) for x in pt)
+
+        def _fmt_face(f):
+            if not f:
+                return "—"
+            fid = f.get("id") or ("#F%s" % f.get("index", "?"))
+            cen = _fmt_pt(f.get("center"))
+            area = f.get("area_mm2")
+            if area is not None:
+                return "`%s` 中心 %s 面积 %s mm²" % (fid, cen, area)
+            return "`%s` 中心 %s" % (fid, cen)
+
+        lines = []
+        lines.append("# SpaceClaim 模型体检报告：%s" % base)
+        lines.append("")
+        lines.append("- **模型路径**：`%s`" % (model or d.get("doc") or ""))
+        lines.append("- **生成时间**：%s" % (d.get("ts") or time.strftime("%Y-%m-%d %H:%M:%S")))
+        lines.append("- **体总数**：%s" % d.get("body_count", 0))
+        lines.append("- **耗时**：%s 秒" % d.get("seconds", "?"))
+        lines.append("- **参数**：对称公差 `%s mm`，最大间隙 `%s mm`" % (tol_mm, max_gap_mm))
+        lines.append("")
+        lines.append("## 一、体检摘要")
+        lines.append("")
+        lines.append("| 检查项 | 数量 | 说明 |")
+        lines.append("|---|---:|---|")
+        lines.append("| 对称/位置偏差 | %d | %d 组同尺寸，比对 %d 对 |" % (
+            len(issues), sym.get("groups", 0), sym.get("checked", 0)))
+        lines.append("| 疑似间隙（精确到面） | %d | ≤ %s mm |" % (len(gaps), max_gap_mm))
+        lines.append("| 干涉（布尔求交分级） | %d | 真干涉 %d / 疑似过盈配合 %d / 疑似建模误差 %d |" % (
+            len(interf),
+            isum.get("真干涉", 0),
+            isum.get("疑似过盈配合", 0),
+            isum.get("疑似建模误差", 0)))
+        lines.append("")
+
+        lines.append("## 二、干涉分级明细（共 %d 对）" % len(interf))
+        lines.append("")
+        if interf:
+            lines.append("| # | 分级 | 体 A | 体 B | 干涉体积 (mm³) | 干涉中心 (mm) | 穿透尺寸 (mm) | 占小体 (%) | 判定依据 |")
+            lines.append("|---:|---|---|---|---:|---|---|---:|---|")
+            for idx, x in enumerate(interf, 1):
+                vol = x.get("volume_mm3")
+                vol_s = ("%.3f" % vol) if vol is not None else "—"
+                dims = x.get("dims_mm")
+                dims_s = " × ".join(str(v) for v in dims) if dims else "—"
+                lines.append("| %d | **%s** | %s | %s | %s | %s | %s | %s | %s |" % (
+                    idx, x.get("level") or "—", x.get("a") or "", x.get("b") or "",
+                    vol_s, _fmt_pt(x.get("center")), dims_s,
+                    x.get("ratio_pct", "—"), x.get("reason") or ""))
+        else:
+            lines.append("未发现干涉。")
+        lines.append("")
+
+        lines.append("## 三、间隙明细（精确到面，共 %d 对）" % len(gaps))
+        lines.append("")
+        if gaps:
+            lines.append("| # | 体 A | A 最近面（标识/中心） | 体 B | B 最近面（标识/中心） | 距离 (mm) | A 侧点 | B 侧点 |")
+            lines.append("|---:|---|---|---|---|---:|---|---|")
+            for idx, g in enumerate(gaps, 1):
+                lines.append("| %d | %s | %s | %s | %s | %.3f | %s | %s |" % (
+                    idx, g.get("a") or "", _fmt_face(g.get("face_a")),
+                    g.get("b") or "", _fmt_face(g.get("face_b")),
+                    float(g.get("distance_mm") or 0.0),
+                    _fmt_pt(g.get("point_a")), _fmt_pt(g.get("point_b"))))
+        else:
+            lines.append("未发现 ≤ %s mm 的间隙。" % max_gap_mm)
+        lines.append("")
+
+        lines.append("## 四、对称/位置偏差（共 %d 处）" % len(issues))
+        lines.append("")
+        if issues:
+            lines.append("| # | 轴 | 体 A | 体 B | 期望 (mm) | 实际 (mm) | 偏差 (mm) | 建议平移 (mm) |")
+            lines.append("|---:|---|---|---|---:|---:|---:|---:|")
+            for idx, x in enumerate(issues, 1):
+                lines.append("| %d | %s | %s | %s | %s | %s | %s | %s |" % (
+                    idx, x.get("axis"), x.get("a"), x.get("b"),
+                    x.get("expected"), x.get("actual"),
+                    x.get("deviation"), x.get("suggest_shift")))
+        else:
+            lines.append("未发现明显对称/位置偏差。")
+        lines.append("")
+
+        if parts:
+            lines.append("## 五、零件体清单（共 %d 个）" % len(parts))
+            lines.append("")
+            lines.append("| # | 体名 | 尺寸 (mm) | 中心 (mm) | 体积 (mm³) |")
+            lines.append("|---:|---|---|---|---:|")
+            for idx, p in enumerate(parts[:200], 1):
+                dm = " × ".join(str(v) for v in (p.get("dims") or [])) or "—"
+                lines.append("| %d | %s | %s | %s | %s |" % (
+                    idx, p.get("name") or "", dm,
+                    _fmt_pt(p.get("center")),
+                    p.get("volume_mm3") if p.get("volume_mm3") is not None else "—"))
+            if len(parts) > 200:
+                lines.append("")
+                lines.append("*（仅展示前 200 个体，共 %d 个）*" % len(parts))
+            lines.append("")
+
+        with open(fpath, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        return fpath, fname
+    except Exception as e:
+        return None, str(e)
+
+
 def scdm_batch(op="all", model="", tol_mm=1.0, max_gap_mm=3.0,
-               whitelist=None, timeout=900):
-    """启动 headless SpaceClaim 跑体检，返回结果 dict"""
-    exe = scdm_exe()
-    if not exe:
-        return {"ok": False, "error": "未找到 SpaceClaim.exe"}
+               whitelist=None, timeout=900, extra_job=None):
+    """优先在已打开的 SpaceClaim 窗口内实时原地执行（免开关文件）；未打开则回退 headless"""
     if not model or not os.path.isfile(model):
         return {"ok": False, "error": "模型文件不存在: %s" % (model or "（未指定）")}
     job = {"op": op, "result": SCDM_RESULT,
            "tol_mm": float(tol_mm or 1.0),
            "max_gap_mm": float(max_gap_mm or 3.0),
            "whitelist": whitelist or []}
+    if extra_job:
+        job.update(extra_job)
     _write_json(SCDM_JOB, job)
     try:
         if os.path.isfile(SCDM_RESULT):
             os.remove(SCDM_RESULT)
     except Exception:
         pass
+    t0 = time.time()
+
+    # 1) 优先走已打开的 SpaceClaim 实时插件（同文档直接原地执行，无需关闭/重开）
+    if not (extra_job or {}).get("force_headless"):
+        try:
+            st = scdm_live_status()
+            live_doc = (st.get("doc") or "").strip()
+            same_doc = (
+                st.get("online") and live_doc and
+                os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(model))
+            )
+            if same_doc:
+                lr = scdm_live_cmd("run_script", {"script": SCDM_BATCH_SCRIPT},
+                                   timeout=min(float(timeout), 300.0))
+                if lr.get("ok"):
+                    d = _read_json(SCDM_RESULT)
+                    if d:
+                        d["seconds"] = round(time.time() - t0, 1)
+                        d["model"] = model
+                        d["live"] = True
+                        if d.get("ok") and op in ("all", "gaps", "interference", "symmetry"):
+                            rpath, rname = _write_scdm_report(
+                                d, model, job["tol_mm"], job["max_gap_mm"])
+                            if rpath:
+                                d["report_path"] = rpath
+                                d["report_name"] = rname
+                            else:
+                                d["report_error"] = rname
+                        return d
+        except Exception:
+            pass
+
+    # 2) 回退：启动 headless SpaceClaim
+    exe = scdm_exe()
+    if not exe:
+        return {"ok": False, "error": "未找到 SpaceClaim.exe"}
     # 注意：直接传参数，不要手工加引号（subprocess 会自己处理空格）
     args = [model,
             '/RunScript=%s' % SCDM_BATCH_SCRIPT,
             '/Headless=True', '/ExitAfterScript=True', '/Splash=False']
     import subprocess
-    t0 = time.time()
     try:
         subprocess.Popen([exe] + args, close_fds=True)
     except Exception as e:
@@ -3899,6 +5198,14 @@ def scdm_batch(op="all", model="", tol_mm=1.0, max_gap_mm=3.0,
         if d:
             d["seconds"] = round(time.time() - t0, 1)
             d["model"] = model
+            if d.get("ok") and op in ("all", "gaps", "interference", "symmetry"):
+                rpath, rname = _write_scdm_report(
+                    d, model, job["tol_mm"], job["max_gap_mm"])
+                if rpath:
+                    d["report_path"] = rpath
+                    d["report_name"] = rname
+                else:
+                    d["report_error"] = rname
             return d
     return {"ok": False, "timeout": True, "seconds": round(time.time() - t0, 1),
             "error": "体检超时（%ss）：模型可能过大，或 SpaceClaim 启动失败" % int(timeout)}
@@ -3992,8 +5299,112 @@ def scdm_recent_files(limit=20):
     return out
 
 
+def _scdm_pids():
+    """获取当前正在运行的 SpaceClaim.exe PID 列表（不依赖窗口可见性）"""
+    import subprocess as _sp
+    import csv as _csv
+    import io as _io
+    pids = []
+    try:
+        si = _sp.STARTUPINFO()
+        si.dwFlags |= _sp.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0
+        out = _sp.check_output(
+            ["tasklist", "/FI", "IMAGENAME eq SpaceClaim.exe", "/FO", "CSV", "/NH"],
+            stderr=_sp.DEVNULL, timeout=5,
+            creationflags=0x08000000, startupinfo=si
+        )
+        txt = out.decode("gbk", "replace")
+        for row in _csv.reader(_io.StringIO(txt)):
+            if len(row) >= 2 and "spaceclaim" in row[0].lower():
+                try:
+                    pids.append(int(row[1].strip()))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return pids
+
+
+def _scdm_doc_from_journal(pid):
+    """根据运行中的 SpaceClaim PID 读取其最新 journal，解析当前打开/保存的模型完整路径"""
+    import glob as _g
+    import re as _re
+    appdata = os.environ.get("APPDATA") or ""
+    jdir = os.path.join(appdata, "SpaceClaim", "Journal Files")
+    if not os.path.isdir(jdir):
+        return None
+    matches = _g.glob(os.path.join(jdir, "*_%d.scjournal" % int(pid)))
+    if not matches:
+        return None
+    matches.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    jpath = matches[0]
+    try:
+        with open(jpath, "rb") as f:
+            raw = f.read()
+        txt = raw.decode("utf-8", "replace")
+    except Exception:
+        return None
+    # 按出现顺序找最后一次 SaveDesignCommand / OpenDocumentCommand
+    last_path = ""
+    for m in _re.finditer(
+            r'DC=(?:SaveDesignCommand|OpenDocumentCommand),"([^"]+)"', txt):
+        cand = m.group(1).strip()
+        if cand:
+            last_path = cand
+    if not last_path:
+        return None
+    try:
+        jts = os.path.getmtime(jpath)
+    except Exception:
+        jts = 0.0
+    return {"path": last_path, "journal": os.path.basename(jpath), "journal_ts": jts}
+
+
+def _scdm_running_instances():
+    """汇总当前正在运行的 SpaceClaim 实例（PID + 窗口标题 + 实时 journal 当前文档路径）"""
+    wins = _scdm_windows()
+    win_by_pid = {}
+    for w in wins:
+        win_by_pid[w["pid"]] = w
+    pids = _scdm_pids()
+    for pid in win_by_pid:
+        if pid not in pids:
+            pids.append(pid)
+    out = []
+    for pid in pids:
+        w = win_by_pid.get(pid) or {}
+        jinfo = _scdm_doc_from_journal(pid) or {}
+        path = jinfo.get("path") or ""
+        exists = bool(path and os.path.isfile(path))
+        size_mb = None
+        mtime_str = ""
+        if exists:
+            try:
+                st = os.stat(path)
+                size_mb = round(st.st_size / 1048576.0, 1)
+                mtime_str = time.strftime("%m-%d %H:%M", time.localtime(st.st_mtime))
+            except Exception:
+                pass
+        doc = os.path.basename(path) if path else (w.get("doc") or "")
+        out.append({
+            "pid": pid,
+            "title": w.get("title") or "",
+            "doc": doc or ("SpaceClaim (PID %d)" % pid),
+            "path": path,
+            "exists": exists,
+            "size_mb": size_mb,
+            "mtime_str": mtime_str,
+            "journal": jinfo.get("journal") or "",
+            "journal_ts": jinfo.get("journal_ts") or 0.0,
+        })
+    # 有有效模型文件且最近活跃的实例排最前
+    out.sort(key=lambda x: (0 if x["exists"] else 1, -(x["journal_ts"] or 0.0), -x["pid"]))
+    return out
+
+
 def scdm_auto_info():
-    """连接信息：exe、版本、当前打开的窗口、最近模型"""
+    """连接信息：exe、版本、当前打开的 SpaceClaim 实例与文档、最近模型"""
     exe = scdm_exe()
     ver = ""
     if exe:
@@ -4005,7 +5416,11 @@ def scdm_auto_info():
                 ver = "20%s R%s" % (v[:2], v[2])
         except Exception:
             ver = ""
+    instances = _scdm_running_instances()
+    active = instances[0] if instances else None
     return {"ok": bool(exe), "mode": "auto", "exe": exe, "version": ver,
+            "instances": instances,
+            "active_instance": active,
             "windows": _scdm_windows(),
             "recent": scdm_recent_files(limit=12),
             "models": scdm_models(limit=10)}
@@ -4016,9 +5431,1494 @@ def scdm_connect_auto():
     if not info.get("ok"):
         info["error"] = "未找到 SpaceClaim.exe（可通过环境变量 AWP_ROOT221 指定）"
         return info
-    info["message"] = ("已连接：点「开始全自动体检」会自动后台启动 SpaceClaim 检查所选模型"
-                       "（不需要在 SpaceClaim 里粘贴任何脚本）")
+    act = info.get("active_instance")
+    if act and act.get("exists"):
+        info["message"] = (
+            "已连接当前打开的 SpaceClaim（PID %d · %s，%s MB），可直接点「一键扫描整体」"
+            % (act["pid"], act["doc"], act.get("size_mb") or "?")
+        )
+    elif act:
+        info["message"] = (
+            "已检测到运行中的 SpaceClaim（PID %d），但当前文档尚未保存或路径不可用；"
+            "请先在 SpaceClaim 中保存（Ctrl+S）或在下方选择模型" % act["pid"]
+        )
+    else:
+        info["message"] = (
+            "未检测到正在运行的 SpaceClaim 窗口；可从下方选择已有 .scdoc 模型直接扫描"
+        )
     return info
+
+
+def scdm_trim_column_tops(model="", timeout=300):
+    """自动识别立柱顶面插入上方水平角板的重叠并将立柱顶面缩齐至 0.00mm 贴合（操作前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_立柱缩高前备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    res = scdm_batch(op="trim_column_tops", model=target, timeout=timeout,
+                     extra_job={"save": True})
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_align_corner_columns(model="", timeout=300):
+    """自动对齐四角内立柱到主纵梁内侧面与端梁内侧面（操作前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_立柱对齐前备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    res = scdm_batch(op="align_corner_columns", model=target, timeout=timeout,
+                     extra_job={"save": True})
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_fix_top_plates(model="", timeout=300, restore_from=""):
+    """自动识别顶部端头连接板小间隙并执行「平移贴合 + 梁端面延长」（操作前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_顶部连接板修复前备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    extra = {"save": True}
+    if restore_from and os.path.isfile(restore_from):
+        extra["restore_from"] = restore_from
+        extra["restore_to"] = target
+    res = scdm_batch(op="fix_top_plates", model=target, timeout=timeout,
+                     extra_job=extra)
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_cut_openings(model="", timeout=300):
+    """自动识别侧壁百叶窗/小窗外框并切除框内波纹板（操作前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_波纹板开孔前备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    res = scdm_batch(op="cut_openings", model=target, timeout=timeout,
+                     extra_job={"save": True})
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_merge_tanks(model="", timeout=300):
+    """自动将储罐附带件与相邻储罐布尔合并（合并前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_合并储罐前备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    res = scdm_batch(op="merge_tanks", model=target, timeout=timeout,
+                     extra_job={"save": True})
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_merge_walls(model="", timeout=300):
+    """自动将集装箱四周单面波纹板合并为 4 个整体（合并前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_合并波纹板前备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    res = scdm_batch(op="merge_walls", model=target, timeout=timeout,
+                     extra_job={"save": True})
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_suppress(model="", dims_list=None, suppress=True, hide=True,
+                  tol_mm=0.6, timeout=300):
+    """全自动批量抑制/取消抑制指定尺寸规格组并保存（首次修改前自动备份）"""
+    target = (model or "").strip()
+    if not target:
+        for ins in _scdm_running_instances():
+            if ins.get("exists"):
+                target = ins["path"]
+                break
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "未找到目标模型文件"}
+    dims = dims_list or []
+    if not dims:
+        return {"ok": False, "error": "请先勾选至少一个规格组"}
+    # 首次抑制前自动备份原文件（若尚无备份）
+    bak_path = ""
+    try:
+        stem, ext = os.path.splitext(target)
+        bak_cand = stem + "_备份" + ext
+        if not os.path.isfile(bak_cand):
+            import shutil as _sh
+            _sh.copy2(target, bak_cand)
+        bak_path = bak_cand
+    except Exception:
+        pass
+    res = scdm_batch(
+        op="suppress" if suppress else "unsuppress",
+        model=target, tol_mm=tol_mm, timeout=timeout,
+        extra_job={"dims_list": dims, "hide": bool(hide), "save": True}
+    )
+    if bak_path:
+        res["backup_path"] = bak_path
+    return res
+
+
+def scdm_scan(model="", timeout=300):
+    """一键扫描整体：未指定 model 时自动使用当前打开的 SpaceClaim 模型"""
+    target = (model or "").strip()
+    active = None
+    if not target:
+        insts = _scdm_running_instances()
+        for ins in insts:
+            if ins.get("exists"):
+                active = ins
+                target = ins["path"]
+                break
+        if not target:
+            return {
+                "ok": False,
+                "error": "未检测到当前打开的已保存 .scdoc 模型：请先在 SpaceClaim 中保存（Ctrl+S）或手动选择模型"
+            }
+    res = scdm_batch(op="scan", model=target, timeout=timeout)
+    if active:
+        res["active_instance"] = active
+    return res
+
+
+# ---------------------------------------------------------------------------
+#  SpaceClaim 模型处理流水线（Tab 2：全模型扫描诊断 / 分阶段修复 / 一键还原初始模型）
+# ---------------------------------------------------------------------------
+import tempfile
+SCDM_PROCESS_SCRIPT = os.path.join(APP_DIR, "scdm_process.py")
+SCDM_PROC_JOB = os.path.join(tempfile.gettempdir(), "meshkit_scdm_proc_job.json")
+SCDM_PROC_RES = os.path.join(tempfile.gettempdir(), "meshkit_scdm_proc_res.json")
+SCDM_MESH_SCRIPT = os.path.join(APP_DIR, "scdm_mesh_preview.py")
+SCDM_MESH_JOB = os.path.join(tempfile.gettempdir(), "meshkit_scdm_mesh_job.json")
+SCDM_MESH_RES = os.path.join(tempfile.gettempdir(), "meshkit_scdm_mesh_res.json")
+SCDM_MESH_BIN = os.path.join(tempfile.gettempdir(), "meshkit_preview_mesh.bin")
+_SCDM_MESH_LOCK = threading.Lock()
+_SCDM_MESH_CACHE = {"key": None, "bytes": None, "ts": 0.0}
+
+
+def _invalidate_scdm_mesh_cache():
+    _SCDM_MESH_CACHE["key"] = None
+    _SCDM_MESH_CACHE["bytes"] = None
+    _SCDM_MESH_CACHE["ts"] = 0.0
+
+
+def _ensure_scdm_addin_built():
+    """启动时自动检测 MeshKitScdmBridge.cs 是否有更新，若有则静默编译安装（优先免管理员 %APPDATA% 并补齐 XML 清单）"""
+    try:
+        import setup_ansys_plugins as _sap
+        info = _sap.detect_ansys_installs()
+        _sap.setup_spaceclaim(APP_DIR, info, force=False)
+    except Exception:
+        pass
+
+
+def _initial_backup_path(model):
+    """每个模型仅保留 1 份不可变的初始备份，绝不按步骤重复备份"""
+    if not model:
+        return ""
+    base, ext = os.path.splitext(model)
+    return base + "__初始备份" + (ext or ".scdoc")
+
+
+def _ensure_initial_backup(model):
+    bak = _initial_backup_path(model)
+    if not bak or not os.path.isfile(model):
+        return ""
+    if not os.path.isfile(bak):
+        try:
+            shutil.copy2(model, bak)
+        except Exception:
+            return ""
+    return bak
+
+
+def _resolve_target_model(model="", target_pid=0):
+    target = (model or "").strip()
+    pid = int(target_pid or 0)
+    if not target:
+        insts = _scdm_running_instances()
+        for ins in insts:
+            if ins.get("exists"):
+                if not pid or int(ins.get("pid") or 0) == pid:
+                    target = ins["path"]
+                    pid = int(ins.get("pid") or 0)
+                    break
+    return target, pid
+
+
+def _run_scdm_process_script(job, model="", target_pid=0, timeout=300):
+    target, pid = _resolve_target_model(model, target_pid)
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "模型文件不存在或未在 SpaceClaim 中保存"}
+    # 自动把「工艺记忆库」里的偏好参数注入给 scdm_process.py
+    job = dict(job)
+    try:
+        import scdm_memory as _sm
+        job["preferences"] = _sm.load_memory(APP_DIR).get("preferences") or {}
+    except Exception:
+        pass
+    # 阶段一快速重扫：在删除旧结果前复用同模型的阶段二/三结果，避免重复耗时全局 3D 布尔求交
+    if job.get("op") == "fix" and os.path.isfile(SCDM_PROC_RES):
+        try:
+            prev = _read_json(SCDM_PROC_RES)
+            prev_doc = (prev or {}).get("doc") or ""
+            if prev and prev.get("issues") and prev_doc and (
+                os.path.normcase(os.path.abspath(prev_doc)) == os.path.normcase(os.path.abspath(target))
+            ):
+                s23 = [x for x in prev.get("issues", []) if x.get("stage") in (2, 3)]
+                if s23:
+                    job["prev_stage23"] = s23
+                    job["prev_global_interfs"] = prev.get("global_interferences") or []
+        except Exception:
+            pass
+    _write_json(SCDM_PROC_JOB, job)
+    try:
+        if os.path.isfile(SCDM_PROC_RES):
+            os.remove(SCDM_PROC_RES)
+    except Exception:
+        pass
+    t0 = time.time()
+
+    # 1) 优先走当前打开的 SpaceClaim 实时插件原地执行
+    try:
+        st = scdm_live_status(target_pid=pid)
+        live_doc = (st.get("doc") or "").strip()
+        same_doc = (
+            st.get("online") and live_doc and
+            os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(target))
+        )
+        if same_doc:
+            lr = scdm_live_cmd("run_script", {"script": SCDM_PROCESS_SCRIPT},
+                               timeout=min(float(timeout), 300.0), target_pid=pid)
+            if lr.get("ok"):
+                d = _read_json(SCDM_PROC_RES)
+                if d:
+                    d["seconds"] = round(time.time() - t0, 1)
+                    d["model"] = target
+                    d["live"] = True
+                    bak = _initial_backup_path(target)
+                    d["backup_path"] = bak
+                    d["backup_exists"] = os.path.isfile(bak)
+                    return d
+            # 实时插件在线且已打开该文档时，严禁回退启动 headless（文件已被锁定，只会空等超时）
+            d_err = _read_json(SCDM_PROC_RES) if os.path.isfile(SCDM_PROC_RES) else None
+            err_msg = (d_err and d_err.get("error")) or lr.get("error") or "SpaceClaim 实时脚本执行失败，请检查模型状态"
+            return {"ok": False, "error": err_msg, "live": True, "seconds": round(time.time() - t0, 1)}
+    except Exception as e_live:
+        pass
+
+    # 2) 回退 headless SpaceClaim（仅在 SpaceClaim 未打开该文件时使用）
+    exe = scdm_exe()
+    if not exe:
+        return {"ok": False, "error": "未找到 SpaceClaim.exe"}
+    import subprocess
+    args = [target, '/RunScript=%s' % SCDM_PROCESS_SCRIPT,
+            '/Headless=True', '/ExitAfterScript=True', '/Splash=False']
+    try:
+        proc = subprocess.Popen([exe] + args, close_fds=True)
+    except Exception as e:
+        return {"ok": False, "error": "启动 SpaceClaim 失败: %s" % str(e)[:120]}
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(1.0)
+        d = _read_json(SCDM_PROC_RES)
+        if d:
+            d["seconds"] = round(time.time() - t0, 1)
+            d["model"] = target
+            bak = _initial_backup_path(target)
+            d["backup_path"] = bak
+            d["backup_exists"] = os.path.isfile(bak)
+            return d
+        if proc.poll() is not None:
+            return {"ok": False, "error": "后台 SpaceClaim 进程已退出但未产出结果（文件可能被占用）",
+                    "seconds": round(time.time() - t0, 1)}
+    return {"ok": False, "timeout": True, "error": "模型处理扫描超时"}
+
+
+def scdm_process_diagnose(model="", target_pid=0, timeout=300, model_type="auto"):
+    return _run_scdm_process_script(
+        {"op": "diagnose", "model_type": (model_type or "auto").strip().lower()},
+        model=model, target_pid=target_pid, timeout=timeout
+    )
+
+
+def scdm_process_fix(step_ids, model="", target_pid=0, timeout=300, model_type="auto"):
+    target, pid = _resolve_target_model(model, target_pid)
+    if not target or not os.path.isfile(target):
+        return {"ok": False, "error": "模型文件不存在"}
+    # 修改前确保已创建唯一的初始备份（只建一次，不重复建每步备份）
+    bak = _ensure_initial_backup(target)
+    if isinstance(step_ids, str):
+        step_ids = [step_ids]
+    step_ids = [s for s in (step_ids or []) if s]
+    if not step_ids:
+        return {"ok": False, "error": "未指定需要修复的项目"}
+
+    # 所有阶段一、阶段二修复项全部直连实时 scdm_process.py 原地执行（不再走旧 headless 批处理拦截）
+    batch_routes = {}
+    proc_steps = []
+    extra_logs = []
+    for sid in step_ids:
+        if sid in batch_routes:
+            r = batch_routes[sid]()
+            extra_logs.append({"id": sid, "ok": bool(r and r.get("ok")),
+                               "msg": (r or {}).get("error") or "执行完成"})
+        else:
+            proc_steps.append(sid)
+
+    mt = (model_type or "auto").strip().lower()
+    if proc_steps:
+        res = _run_scdm_process_script(
+            {"op": "fix", "step_ids": proc_steps, "save": True, "model_type": mt},
+            model=target, target_pid=pid, timeout=timeout
+        )
+        if extra_logs:
+            res["fix_logs"] = extra_logs + (res.get("fix_logs") or [])
+    else:
+        res = scdm_process_diagnose(model=target, target_pid=pid, timeout=timeout, model_type=mt)
+        res["op"] = "fix"
+        res["fix_logs"] = extra_logs
+
+    if bak:
+        res["backup_path"] = bak
+        res["backup_exists"] = os.path.isfile(bak)
+    return res
+
+
+def scdm_process_restore(model="", target_pid=0):
+    """一键还原初始模型：从唯一初始备份恢复，并在打开的 SpaceClaim 窗口中原地重开"""
+    target, pid = _resolve_target_model(model, target_pid)
+    if not target:
+        return {"ok": False, "error": "未指定模型路径"}
+    bak = _initial_backup_path(target)
+    if not os.path.isfile(bak):
+        return {"ok": False, "error": "尚未找到初始备份文件：%s（首次执行修复时会自动生成）" % bak}
+    st = scdm_live_status(target_pid=pid)
+    live_doc = (st.get("doc") or "").strip()
+    same_doc = (
+        st.get("online") and live_doc and
+        os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(target))
+    )
+    if same_doc:
+        lr = scdm_live_cmd("reopen", {"path": target, "copy_from": bak}, timeout=60.0, target_pid=pid)
+        if lr.get("ok"):
+            _invalidate_scdm_mesh_cache()
+            return {"ok": True, "restored": True, "live": True, "model": target, "backup_path": bak}
+    try:
+        shutil.copy2(bak, target)
+        _invalidate_scdm_mesh_cache()
+        return {"ok": True, "restored": True, "live": False, "model": target, "backup_path": bak,
+                "message": "已将初始备份覆盖回原文件，请在 SpaceClaim 中重新打开或刷新"}
+    except Exception as e:
+        return {"ok": False, "error": "还原失败（文件可能正被占用）：%s" % str(e)}
+
+
+def scdm_preview_mesh(model="", target_pid=0, include_suppressed=True, quality="high", timeout=120, force=False):
+    """导出当前 SpaceClaim 模型的高精度三角化网格 + B-Rep 特征边（紧凑二进制流，全量共享缓存）"""
+    target, pid = _resolve_target_model(model, target_pid)
+    q = (quality or "high").strip().lower()
+    if q not in ("fast", "high", "ultra"):
+        q = "high"
+
+    with _SCDM_MESH_LOCK:
+        st = None
+        live_doc = ""
+        try:
+            st = scdm_live_status(max_age=180.0, target_pid=pid)
+            live_doc = (st.get("doc") or "").strip()
+        except Exception:
+            st = None
+        eff_doc = target or live_doc
+        doc_norm = os.path.normcase(os.path.abspath(eff_doc)) if eff_doc else ""
+        doc_mtime = 0.0
+        try:
+            if eff_doc and os.path.isfile(eff_doc):
+                doc_mtime = round(os.path.getmtime(eff_doc), 2)
+        except Exception:
+            pass
+        # 始终导出含抑制体全量网格（前端按 suppressed 标志实时显隐），避免切换显隐/页签重复导出
+        cache_key = (doc_norm, q, doc_mtime)
+        if not force and doc_norm and _SCDM_MESH_CACHE.get("key") == cache_key and _SCDM_MESH_CACHE.get("bytes"):
+            return {"ok": True, "bin_bytes": _SCDM_MESH_CACHE["bytes"], "live": True, "cached": True, "seconds": 0.01}
+
+        _write_json(SCDM_MESH_JOB, {
+            "include_suppressed": True,
+            "quality": q,
+        })
+        for p in (SCDM_MESH_RES, SCDM_MESH_BIN):
+            try:
+                if os.path.isfile(p):
+                    os.remove(p)
+            except Exception:
+                pass
+        t0 = time.time()
+
+        # 1) 优先直连当前已打开的 SpaceClaim 实时插件（C# JIT 高速原生导出）
+        can_live = bool(st and st.get("online")) and (
+            (not target) or (
+                live_doc and
+                os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(target))
+            )
+        )
+        if can_live:
+            try:
+                lr = scdm_live_cmd("run_script", {"script": SCDM_MESH_SCRIPT},
+                                   timeout=min(float(timeout), 150.0), target_pid=pid)
+                if lr.get("ok") and os.path.isfile(SCDM_MESH_BIN):
+                    with open(SCDM_MESH_BIN, "rb") as f:
+                        blob = f.read()
+                    d_ok = _read_json(SCDM_MESH_RES) if os.path.isfile(SCDM_MESH_RES) else {}
+                    if (d_ok or {}).get("body_count", 1) > 0 and doc_norm:
+                        _SCDM_MESH_CACHE["key"] = cache_key
+                        _SCDM_MESH_CACHE["bytes"] = blob
+                        _SCDM_MESH_CACHE["ts"] = time.time()
+                    try:
+                        if len(blob) > 128:
+                            with open(os.path.join(IPC_DIR, "scdm_3d_latest.bin"), "wb") as _sf:
+                                _sf.write(blob)
+                    except Exception:
+                        pass
+                    return {"ok": True, "bin_bytes": blob, "live": True,
+                            "seconds": round(time.time() - t0, 2)}
+                d_err = _read_json(SCDM_MESH_RES) if os.path.isfile(SCDM_MESH_RES) else None
+                err_msg = (d_err and d_err.get("error")) or lr.get("error") or "SpaceClaim 高精度网格导出失败"
+                return {"ok": False, "error": err_msg, "live": True}
+            except Exception as e:
+                return {"ok": False, "error": "实时 SpaceClaim 网格导出异常: %s" % str(e)[:120], "live": True}
+
+        # 2) 实时插件离线时回退 headless SpaceClaim（仅在目标文件存在时）
+        if not target or not os.path.isfile(target):
+            return {"ok": False, "error": "SpaceClaim 实时插件未在线且未指定有效模型文件"}
+        exe = scdm_exe()
+        if not exe:
+            return {"ok": False, "error": "未找到 SpaceClaim.exe"}
+        import subprocess
+        args = [target, '/RunScript=%s' % SCDM_MESH_SCRIPT,
+                '/Headless=True', '/ExitAfterScript=True', '/Splash=False']
+        try:
+            proc = subprocess.Popen([exe] + args, close_fds=True)
+        except Exception as e:
+            return {"ok": False, "error": "启动 SpaceClaim 失败: %s" % str(e)[:120]}
+        deadline = time.time() + float(timeout)
+        while time.time() < deadline:
+            time.sleep(0.5)
+            d = _read_json(SCDM_MESH_RES) if os.path.isfile(SCDM_MESH_RES) else None
+            if d:
+                if d.get("ok") and os.path.isfile(SCDM_MESH_BIN):
+                    with open(SCDM_MESH_BIN, "rb") as f:
+                        blob = f.read()
+                    if d.get("body_count", 1) > 0 and doc_norm:
+                        _SCDM_MESH_CACHE["key"] = cache_key
+                        _SCDM_MESH_CACHE["bytes"] = blob
+                        _SCDM_MESH_CACHE["ts"] = time.time()
+                    return {"ok": True, "bin_bytes": blob, "live": False,
+                            "seconds": round(time.time() - t0, 2)}
+                return {"ok": False, "error": d.get("error") or "后台导出网格失败"}
+            if proc.poll() is not None:
+                return {"ok": False, "error": "后台 SpaceClaim 进程已退出但未产出网格文件"}
+        return {"ok": False, "timeout": True, "error": "高精度 3D 网格导出超时"}
+
+
+def _build_ai_tool_ctx() -> dict:
+    """将 ai_gateway.TOOLS 中的 17 个外部 AI 工具绑定到本机实时桥接函数"""
+    def _t_status(_args):
+        import fluent_setup as _fs
+        mech_ok = bridge_alive()
+        mech_info = {"alive": mech_ok, "target_pid": target_pid(), "version": _expected_agent_version()}
+        if mech_ok:
+            try:
+                p = call_bridge("ping", timeout=8)
+                mech_info["project"] = p.get("project")
+                mech_info["agent_version"] = p.get("version")
+            except Exception:
+                pass
+        try:
+            scdm_st = scdm_live_status()
+        except Exception as e:
+            scdm_st = {"alive": False, "error": str(e)[:120]}
+        try:
+            fl_st = _fs.fluent_bridge_status(APP_DIR)
+        except Exception as e:
+            fl_st = {"alive": False, "error": str(e)[:120]}
+        return {
+            "ok": True,
+            "mode": current_mode(),
+            "app_version": APP_VERSION,
+            "mechanical": mech_info,
+            "spaceclaim": scdm_st,
+            "fluent": fl_st,
+            "instances": agents_list(),
+        }
+
+    def _t_set_mode(args):
+        m = set_mode(args.get("mode") or "container")
+        return {"ok": True, "mode": m}
+
+    def _t_scdm_status(_args):
+        st = scdm_live_status()
+        last = _read_json(SCDM_PROC_RES) or _read_json(SCDM_RESULT) or {}
+        return {"ok": True, "live": st, "last_summary": {
+            "issues_count": len(last.get("issues") or []),
+            "parts_count": len(last.get("parts") or []),
+            "ok": last.get("ok"),
+        }}
+
+    def _t_scdm_feedback(_args):
+        import scdm_feedback as _fb
+        return _fb.list_feedback(APP_DIR)
+
+    def _t_mech_list_bodies(_args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return call_bridge("list_bodies", timeout=120)
+
+    def _t_mech_auto_scan(_args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return scan_groups()
+
+    def _t_mech_apply_rename_group(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        sg = scan_groups()
+        if not sg.get("ok"):
+            return sg
+        groups = sg.get("groups") or {}
+        out = {"ok": True, "renamed": 0, "geom_groups": 0, "errors": []}
+        if args.get("rename", True):
+            mapping = []
+            for g, ns in groups.items():
+                for idx, n in enumerate(ns, 1):
+                    mapping.append({"old": n, "new": "%s_%02d" % (g, idx)})
+            rr = call_bridge("rename_bodies", {"items": mapping}, timeout=1200)
+            out["renamed"] = rr.get("renamed", 0)
+            if rr.get("failed"):
+                out["errors"].extend(rr["failed"][:5])
+            sg2 = scan_groups()
+            if sg2.get("groups"):
+                groups = sg2["groups"]
+        if args.get("geom_group", True):
+            try:
+                call_bridge("ungroup_folders", {"names": ["*"]}, timeout=1200)
+            except Exception:
+                pass
+            items = [{"group": g, "bodies": ns} for g, ns in groups.items() if ns]
+            gg = call_bridge("group_geometry", {"items": items}, timeout=1800)
+            out["geom_groups"] = len(gg.get("groups") or [])
+            if gg.get("failed"):
+                out["errors"].extend(gg["failed"][:5])
+        try:
+            cache_invalidate()
+            _m3d = os.path.join(IPC_DIR, "mech_3d_latest.bin")
+            if os.path.isfile(_m3d):
+                os.remove(_m3d)
+        except Exception:
+            pass
+        return out
+
+    def _t_mech_move_body(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        name = (args.get("body") or "").strip()
+        to = (args.get("to") or "").strip()
+        if not name or not to:
+            return {"ok": False, "error": "缺少 body 或 to 参数"}
+        bodies = _bodies_once()
+        bid = next((b.get("id") for b in bodies if b.get("name") == name), None)
+        if bid is None:
+            return {"ok": False, "error": f"未找到几何体: {name}"}
+        ov, _ = _ovr_load()
+        ov[str(bid)] = to
+        _ovr_save(ov)
+        return {"ok": True, "body": name, "id": bid, "to": to}
+
+    def _t_mech_analyze_contacts(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        pl = {
+            "gap_tol_mm": float(args.get("gap_tol_mm", 3.0)),
+            "missing_tol_mm": float(args.get("missing_tol_mm", 3.0)),
+            "shell_edge_tol_mm": float(args.get("shell_edge_tol_mm", 8.0)),
+        }
+        return call_bridge("analyze_contacts", pl, timeout=180)
+
+    def _t_mech_modify_contacts(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return call_bridge("modify_contacts", dict(args), timeout=300)
+
+    def _t_mech_focus(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return call_bridge("focus_contact", dict(args), timeout=30)
+
+    def _t_mech_refresh_geom(_args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return call_bridge("refresh_geometry", {}, timeout=600)
+
+    def _t_mech_mesh_status(_args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        st = call_bridge("status", timeout=30)
+        cats = call_bridge("scan_categories", timeout=60)
+        return {"ok": True, "status": st, "categories": (cats.get("categories") if isinstance(cats, dict) else [])}
+
+    def _t_mech_mesh_errors(_args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return analyze_mesh_messages()
+
+    def _t_mech_tank_quality(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        st = call_bridge("status", timeout=60)
+        return _evaluate_tank_quality(st)
+
+    def _t_fluent_config(_args):
+        import fluent_setup as _fs
+        cfg = _fs.load_fluent_config(APP_DIR)
+        return {
+            "ok": True,
+            "config": cfg,
+            "bridge": _fs.fluent_bridge_status(APP_DIR),
+            "env": _fs.detect_fluent_env(),
+        }
+
+    def _t_fluent_apply(args):
+        import fluent_setup as _fs
+        step = (args.get("step") or "all").strip().lower()
+        if step == "sync_zones":
+            st = _fs.fluent_bridge_status(APP_DIR)
+            if not st.get("alive"):
+                return {"ok": False, "error": "Fluent 桥接未在线", "connect_cmd": st.get("connect_cmd")}
+            _fs.send_fluent_commands(APP_DIR, [], timeout=15.0)
+            cfg = _fs.load_fluent_config(APP_DIR)
+            cfg, synced = _fs.sync_geometry_from_live_fluent(APP_DIR, cfg)
+            cfg = _fs.save_fluent_config(APP_DIR, cfg)
+            return {"ok": True, "synced": synced, "bridge": _fs.fluent_bridge_status(APP_DIR)}
+        return _fs.apply_to_live_fluent(ROOT, APP_DIR, None, action=step)
+
+    def _pick_pid(args, allow_solving=False):
+        p = (args or {}).get("pid")
+        if p:
+            try:
+                return int(p)
+            except Exception:
+                pass
+        import solve_monitor as _sm
+        insts = (_sm.list_solve_instances(IPC_DIR) or {}).get("instances") or []
+        if not allow_solving:
+            idle = [x for x in insts if x.get("connected") and not x.get("is_solving")]
+            if idle:
+                return int(idle[0]["pid"])
+        conn = [x for x in insts if x.get("connected")]
+        if conn:
+            return int(conn[0]["pid"])
+        if insts:
+            return int(insts[0]["pid"])
+        tp = target_pid()
+        return int(tp) if tp else None
+
+    def _t_playbook(_args):
+        import ai_gateway as _ag
+        return _ag.build_ai_playbook("http://127.0.0.1:8765", live_status=_t_status({}))
+
+    def _t_mech_diagnose(_args):
+        import setup_ansys_plugins as _sap
+        import solve_monitor as _sm
+        diag = _sap.diagnose_mechanical(ROOT, APP_DIR)
+        diag["live_instances"] = _sm.list_solve_instances(IPC_DIR)
+        return diag
+
+    def _t_scdm_memory(_args):
+        import scdm_memory as _scm
+        return {"ok": True, "memory": _scm.load_memory(APP_DIR)}
+
+    def _t_mech_list_materials(_args):
+        lib = load_material_library()
+        mech_mats = []
+        if bridge_alive():
+            try:
+                mr = call_bridge("list_materials", timeout=20)
+                if mr and mr.get("ok"):
+                    mech_mats = mr.get("materials") or []
+            except Exception:
+                pass
+        return {"ok": True, "library": lib, "mech_materials": mech_mats}
+
+    def _t_mech_set_body_materials(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到已连接的空闲 Mechanical 实例"}
+        mat = (args.get("material") or "").strip()
+        bods = args.get("bodies") or []
+        if not mat or not bods:
+            return {"ok": False, "error": "缺少 material 或 bodies 参数"}
+        return call_bridge_pid(pid_i, "apply_solver_fixes", {
+            "fixes": [{"id": "ai_mat", "title": f"指派材料 {mat}", "action": "set_body_material",
+                       "params": {"material_name": mat, "body_names": list(bods)}}]
+        }, timeout=90)
+
+    def _t_mech_apply_mesh_settings(args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        cfg = load_config()
+        if isinstance(args.get("sizes"), dict):
+            cfg.setdefault("sizes", {}).update(args["sizes"])
+        if isinstance(args.get("methods"), dict):
+            cfg.setdefault("methods", {}).update(args["methods"])
+        if isinstance(args.get("settings"), dict):
+            cfg.setdefault("settings", {}).update(args["settings"])
+        save_config(cfg)
+        return call_bridge("apply", cfg, timeout=600)
+
+    def _t_mech_generate_mesh(_args):
+        if not bridge_alive():
+            return {"ok": False, "error": "Mechanical 桥接未在线"}
+        return call_bridge("mesh", {}, timeout=1800)
+
+    def _t_solve_list_instances(_args):
+        import solve_monitor as _sm
+        return _sm.list_solve_instances(IPC_DIR)
+
+    def _t_solve_monitor(args):
+        import solve_monitor as _sm
+        pid_i = _pick_pid(args, allow_solving=True)
+        return _sm.get_solve_monitor(IPC_DIR, pid=pid_i)
+
+    def _t_solve_locate_errors(args):
+        import solve_monitor as _sm
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        mon = _sm.get_solve_monitor(IPC_DIR, pid=pid_i)
+        ed = mon.get("error_diagnosis") or {}
+        loc_req = ed.get("locatable") or {}
+        nids = args.get("node_ids") if args.get("node_ids") is not None else (loc_req.get("node_ids") or [])
+        eids = args.get("element_ids") if args.get("element_ids") is not None else (loc_req.get("element_ids") or [])
+        res = call_bridge_pid(pid_i, "locate_solver_entities", {
+            "node_ids": nids, "element_ids": eids, "include_messages": True
+        }, timeout=35)
+        if not (res and res.get("ok")):
+            return res or {"ok": False, "error": "反查实体失败"}
+        merged = _sm.analyze_solver_errors(mon.get("solve_out"), mon.get("file_err"), mon.get("file_cnd"), mech_messages=res.get("mech_messages") or [])
+        return {"ok": True, "pid": pid_i, "nodes": res.get("nodes"), "elements": res.get("elements"), "error_diagnosis": merged}
+
+    def _t_solve_focus_location(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        return call_bridge_pid(pid_i, "focus_solver_location", dict(args), timeout=25)
+
+    def _t_solve_apply_fixes(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        fixes = args.get("fixes") or []
+        if not fixes:
+            return {"ok": False, "error": "缺少 fixes 列表"}
+        return call_bridge_pid(pid_i, "apply_solver_fixes", {"fixes": fixes}, timeout=120)
+
+    def _t_fluent_metrics(args):
+        import fluent_report as _fr
+        return _fr.query_fluent_metrics(
+            APP_DIR,
+            inlet_zone=(args.get("inlet_zone") or "inlet"),
+            species_field=(args.get("species_field") or "v5"),
+        )
+
+    def _t_rep_case_summary(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        return call_bridge_pid(pid_i, "collect_case_summary", {}, timeout=60)
+
+    def _t_rep_extract_shell(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        return call_bridge_pid(pid_i, "result_extract_faces", {
+            "body_pattern": args.get("body_pattern") or "SteelJacket",
+            "rule": "envelope", "tol_mm": 1.5, "keep_chamfers": True, "keep_big_plates": True,
+            "result_type": "EquivalentStress", "name": "无钢筋纯钢壳等效应力", "overwrite": True,
+        }, timeout=180)
+
+    def _t_rep_export_images(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        tag = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fff\-]+", "_", str(args.get("case_tag") or "ai_shots")).strip("_")
+        out_dir = os.path.abspath(os.path.join(ROOT, "reports", f"shots_{tag}_{time.strftime('%Y%m%d_%H%M%S')}"))
+        os.makedirs(out_dir, exist_ok=True)
+        pl = dict(args)
+        pl["out_dir"] = out_dir
+        return call_bridge_pid(pid_i, "export_report_images", pl, timeout=240)
+
+    def _t_rep_red_zones(args):
+        pid_i = _pick_pid(args, allow_solving=False)
+        if not pid_i:
+            return {"ok": False, "error": "未检测到空闲直连的 Mechanical 实例"}
+        y = float(args.get("yield_mpa") or 235.0)
+        sf = float(args.get("safety_factor") or 1.25)
+        allow = float(args.get("allowable_mpa") or round(y / sf, 2))
+        out_dir = os.path.abspath(os.path.join(ROOT, "reports", f"red_zones_ai_{time.strftime('%Y%m%d_%H%M%S')}"))
+        os.makedirs(out_dir, exist_ok=True)
+        pl = {
+            "material_name": args.get("material_name") or "Q235",
+            "yield_mpa": y, "safety_factor": sf, "allowable_mpa": allow,
+            "min_dist_mm": float(args.get("min_dist_mm") or 185.0),
+            "out_dir": out_dir, "export_images": True,
+        }
+        return call_bridge_pid(pid_i, "extract_red_zones", pl, timeout=240)
+
+    def _t_rep_list_schemes(_args):
+        import report_memory as _rm
+        return {"ok": True, "schemes": _rm.list_schemes(APP_DIR)}
+
+    def _t_rep_generate_word(args):
+        import report_generator as _rg
+        rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+        os.makedirs(rep_root, exist_ok=True)
+        st = (args.get("solver_type") or "mechanical").lower()
+        proj = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fff\-]+", "_", str(args.get("project_name") or "仿真报告")).strip("_")
+        out_path = os.path.join(rep_root, f"{proj}_AI报告_{time.strftime('%Y%m%d_%H%M%S')}.docx")
+        res = _rg.generate_fluent_report(out_path, args) if st == "fluent" else _rg.generate_executive_report(out_path, args)
+        rel = os.path.relpath(out_path, rep_root).replace("\\", "/")
+        return dict(res, path=out_path, rel=rel, download_url="/api/reports/file?download=1&path=" + rel)
+
+    def _list_live_scdm_instances():
+        import glob as _glob
+        out = []
+        now = time.time()
+        pat = os.path.join(SCDM_TEMP, "meshkit_scdm_live_state_*.json")
+        for fp in _glob.glob(pat):
+            try:
+                age = now - os.path.getmtime(fp)
+                if age > 300.0:
+                    continue
+                d = _read_json(fp) or {}
+                pid = int(d.get("pid") or 0)
+                if not pid:
+                    continue
+                doc = str(d.get("doc") or "").strip()
+                label = os.path.basename(doc) if doc else f"空白文档 (PID {pid})"
+                out.append({
+                    "pid": pid,
+                    "doc": doc,
+                    "label": label,
+                    "age_s": round(age, 1),
+                    "has_doc": bool(doc),
+                })
+            except Exception:
+                pass
+        out.sort(key=lambda x: (0 if x["has_doc"] else 1, x["age_s"]))
+        return out
+
+    def _viewer3d_prefs_path():
+        return os.path.join(IPC_DIR, "viewer3d_prefs.json")
+
+    def _load_viewer3d_prefs():
+        d = _read_json(_viewer3d_prefs_path())
+        return d if isinstance(d, dict) else {}
+
+    def _save_viewer3d_prefs(source=None, target_pid=None, mode=None):
+        cur = _load_viewer3d_prefs()
+        if source in ("scdm", "mech"):
+            cur["source"] = source
+        if target_pid is not None and int(target_pid or 0) > 0:
+            cur["scdm_pid"] = int(target_pid)
+        if mode in ("solid", "xray", "wire"):
+            cur["mode"] = mode
+        cur["updated_at"] = round(time.time(), 1)
+        try:
+            _write_json(_viewer3d_prefs_path(), cur)
+        except Exception:
+            pass
+        return cur
+
+    def _viewer3d_export_state():
+        if not hasattr(_build_ai_tool_ctx, "_v3d_lock"):
+            _build_ai_tool_ctx._v3d_lock = threading.Lock()
+            _build_ai_tool_ctx._v3d_job = {
+                "running": False,
+                "source": "",
+                "target_pid": 0,
+                "started_at": 0.0,
+                "error": "",
+                "done_at": 0.0,
+            }
+        return _build_ai_tool_ctx._v3d_lock, _build_ai_tool_ctx._v3d_job
+
+    def _start_async_viewer3d_export(src, target_pid, force=False):
+        lock, job = _viewer3d_export_state()
+        with lock:
+            if job["running"]:
+                return dict(job)
+            job.update({
+                "running": True,
+                "source": src,
+                "target_pid": int(target_pid or 0),
+                "started_at": time.time(),
+                "error": "",
+            })
+
+        def _worker():
+            err = ""
+            try:
+                if src == "scdm":
+                    r = scdm_preview_mesh(
+                        target_pid=int(target_pid or 0),
+                        include_suppressed=True,
+                        quality="fast",
+                        timeout=180,
+                        force=True,
+                    )
+                    if not (r and r.get("ok") and r.get("bin_bytes")):
+                        err = (r or {}).get("error") or "SpaceClaim 3D 提取失败"
+                    else:
+                        meta = {
+                            "pid": int(target_pid or 0),
+                            "ts": time.time(),
+                            "bytes": len(r["bin_bytes"]),
+                        }
+                        try:
+                            _write_json(os.path.join(IPC_DIR, "scdm_3d_latest.meta.json"), meta)
+                        except Exception:
+                            pass
+                else:
+                    out_bin = os.path.join(IPC_DIR, "mech_3d_latest.bin")
+                    r3d = call_bridge("export_mech_3d", {"out_path": out_bin}, timeout=120)
+                    if not (r3d and r3d.get("ok")) or not os.path.isfile(out_bin):
+                        err = (r3d or {}).get("error") or "导出 Mechanical 3D 网格失败"
+            except Exception as exc:
+                err = str(exc)[:220]
+            with lock:
+                job["running"] = False
+                job["error"] = err
+                job["done_at"] = time.time()
+
+        threading.Thread(target=_worker, daemon=True, name="viewer3d-export").start()
+        with lock:
+            return dict(job)
+
+    def _resolve_preferred_source(req_src, st):
+        if req_src in ("scdm", "mech"):
+            return req_src
+        prefs = _load_viewer3d_prefs()
+        saved = prefs.get("source")
+        if saved == "scdm" and (st["spaceclaim_connected"] or st["scdm_cached"]):
+            return "scdm"
+        if saved == "mech" and (st["mechanical_connected"] or st["mech_cached"]):
+            return "mech"
+        if st["mechanical_connected"]:
+            return "mech"
+        if st["spaceclaim_connected"]:
+            return "scdm"
+        if st["scdm_cached"]:
+            return "scdm"
+        if st["mech_cached"]:
+            return "mech"
+        return "mech"
+
+    def _viewer3d_status_dict():
+        mech_ok = bool(bridge_alive())
+        scdm_insts = _list_live_scdm_instances()
+        if not scdm_insts:
+            try:
+                st_sc = scdm_live_status(max_age=180.0)
+                if st_sc and st_sc.get("online"):
+                    doc = str(st_sc.get("doc") or "").strip()
+                    pid = int(st_sc.get("pid") or 0)
+                    scdm_insts.append({
+                        "pid": pid,
+                        "doc": doc,
+                        "label": os.path.basename(doc) if doc else f"空白文档 (PID {pid})",
+                        "age_s": round(float(st_sc.get("age") or 0), 1),
+                        "has_doc": bool(doc),
+                    })
+            except Exception:
+                pass
+        scdm_ok = len(scdm_insts) > 0
+        mech_bin = os.path.join(IPC_DIR, "mech_3d_latest.bin")
+        scdm_bin = os.path.join(IPC_DIR, "scdm_3d_latest.bin")
+        mech_insts = []
+        try:
+            mech_insts = _t_solve_list_instances({}).get("instances") or []
+        except Exception:
+            pass
+        prefs = _load_viewer3d_prefs()
+        _, job = _viewer3d_export_state()
+        return {
+            "ok": True,
+            "spaceclaim_connected": scdm_ok,
+            "mechanical_connected": mech_ok,
+            "scdm_instances": scdm_insts,
+            "mech_instances": mech_insts,
+            "mech_cached": os.path.isfile(mech_bin) and os.path.getsize(mech_bin) > 128,
+            "scdm_cached": os.path.isfile(scdm_bin) and os.path.getsize(scdm_bin) > 128,
+            "prefs": prefs,
+            "exporting": bool(job.get("running")),
+            "export_source": job.get("source") or "",
+            "export_elapsed_s": round(time.time() - float(job.get("started_at") or time.time()), 1) if job.get("running") else 0.0,
+        }
+
+    def _t_open_3d_viewer(args):
+        st = _viewer3d_status_dict()
+        prefs = st.get("prefs") or {}
+        req_src = str((args or {}).get("source") or "auto").strip().lower()
+        if req_src not in ("auto", "scdm", "mech"):
+            req_src = "auto"
+        pref = _resolve_preferred_source(req_src, st)
+        if req_src in ("scdm", "mech"):
+            _save_viewer3d_prefs(source=req_src)
+        focus_body = str((args or {}).get("focus_body") or "").strip()
+        mode = str((args or {}).get("mode") or prefs.get("mode") or "solid").strip().lower()
+        if mode not in ("solid", "xray", "wire"):
+            mode = "solid"
+        refresh = bool((args or {}).get("refresh", False))
+        return {
+            "ok": True,
+            "source": req_src,
+            "preferred_source": pref,
+            "scdm_pid": int(prefs.get("scdm_pid") or 0),
+            "focus_body": focus_body,
+            "mode": mode,
+            "refresh": refresh,
+            "spaceclaim_connected": st["spaceclaim_connected"],
+            "mechanical_connected": st["mechanical_connected"],
+            "scdm_instances": st["scdm_instances"],
+            "mech_cached": st["mech_cached"],
+            "scdm_cached": st["scdm_cached"],
+            "viewer_url": "http://127.0.0.1:8765/viewer3d",
+            "message": (
+                f"已打开 MeshKit 实时 3D 视口（当前显示：{'SpaceClaim' if pref == 'scdm' else 'Mechanical'}，"
+                f"SpaceClaim={'在线(' + str(len(st['scdm_instances'])) + '窗口)' if st['spaceclaim_connected'] else '离线'} / "
+                f"Mechanical={'在线' if st['mechanical_connected'] else ('离线·有缓存模型' if st['mech_cached'] else '离线')}）"
+                + (f"，聚焦零件：{focus_body}" if focus_body else "")
+            ),
+        }
+
+    def _viewer3d_parked_path():
+        return os.path.join(IPC_DIR, "viewer3d_parked.json")
+
+    def _load_viewer3d_parked():
+        d = _read_json(_viewer3d_parked_path())
+        if isinstance(d, dict) and isinstance(d.get("items"), dict):
+            return d
+        return {"rev": 0, "items": {}, "last_note": ""}
+
+    def _save_viewer3d_parked(items_dict, note=""):
+        cur = _load_viewer3d_parked()
+        out = {
+            "rev": int(cur.get("rev") or 0) + 1,
+            "items": items_dict,
+            "last_note": str(note or ""),
+            "updated_at": round(time.time(), 1),
+        }
+        try:
+            _write_json(_viewer3d_parked_path(), out)
+        except Exception:
+            pass
+        return out
+
+    def _read_mesh_header_bodies(src="auto"):
+        import struct as _struct
+        st = _viewer3d_status_dict()
+        eff = _resolve_preferred_source(src, st)
+        fp = os.path.join(IPC_DIR, "scdm_3d_latest.bin" if eff == "scdm" else "mech_3d_latest.bin")
+        if not (os.path.isfile(fp) and os.path.getsize(fp) > 16):
+            alt = os.path.join(IPC_DIR, "mech_3d_latest.bin" if eff == "scdm" else "scdm_3d_latest.bin")
+            if os.path.isfile(alt) and os.path.getsize(alt) > 16:
+                fp = alt
+            else:
+                return []
+        try:
+            with open(fp, "rb") as f:
+                head = f.read(8)
+                if head[:4] == b"MK3D":
+                    hlen = _struct.unpack("<I", head[4:8])[0]
+                    raw = f.read(hlen)
+                else:
+                    hlen = _struct.unpack("<I", head[:4])[0]
+                    raw = head[4:8] + f.read(max(0, hlen - 4))
+            hdr = json.loads(raw.decode("utf-8", errors="replace"))
+            return [str(b.get("name") or "") for b in (hdr.get("bodies") or []) if b.get("name")]
+        except Exception:
+            return []
+
+    def _t_3d_set_aside(args):
+        a = args or {}
+        act = str(a.get("action") or a.get("sub_action") or "list").strip().lower()
+        side = str(a.get("side") or "right").strip().lower()
+        if side not in ("right", "left", "top", "front", "back"):
+            side = "right"
+        src = str(a.get("source") or "auto").strip().lower()
+        cur = _load_viewer3d_parked()
+        items = dict(cur.get("items") or {})
+
+        if act == "list":
+            all_names = _read_mesh_header_bodies(src)
+            kws = [str(k).strip().lower() for k in (a.get("keywords") or []) if str(k).strip()]
+            matched = [n for n in all_names if any(k in n.lower() for k in kws)] if kws else all_names[:120]
+            return {
+                "ok": True,
+                "rev": cur.get("rev", 0),
+                "parked_count": len(items),
+                "items": items,
+                "model_body_count": len(all_names),
+                "sample_bodies": matched[:120],
+            }
+
+        if act == "restore_all":
+            cnt = len(items)
+            saved = _save_viewer3d_parked({}, note=f"已将 {cnt} 个零件全部归位" if cnt else "当前无移旁零件")
+            return {"ok": True, "action": "restore_all", "restored_count": cnt, "parked_count": 0, **saved}
+
+        req_names = [str(x).strip() for x in (a.get("body_names") or []) if str(x).strip()]
+        if a.get("body_name"):
+            req_names.append(str(a["body_name"]).strip())
+        kws = [str(k).strip().lower() for k in (a.get("keywords") or []) if str(k).strip()]
+
+        targets = list(dict.fromkeys(req_names))
+        if kws:
+            all_names = _read_mesh_header_bodies(src)
+            for n in all_names:
+                nl = n.lower()
+                if any(k in nl for k in kws) and n not in targets:
+                    targets.append(n)
+            if act == "restore":
+                for n in list(items.keys()):
+                    nl = n.lower()
+                    if any(k in nl for k in kws) and n not in targets:
+                        targets.append(n)
+
+        if not targets:
+            return {"ok": False, "error": "未匹配到任何零件（请提供 body_names 或 keywords）", "parked_count": len(items), "items": items}
+
+        if act == "move_aside":
+            next_slot = max([int(v.get("slot") or 0) for v in items.values()] + [0]) + 1
+            moved = []
+            for nm in targets:
+                if nm not in items:
+                    items[nm] = {"side": side, "slot": next_slot}
+                    next_slot += 1
+                else:
+                    items[nm]["side"] = side
+                moved.append(nm)
+            note = f"已将 {len(moved)} 个零件移到旁边"
+            saved = _save_viewer3d_parked(items, note=note)
+            return {
+                "ok": True,
+                "action": "move_aside",
+                "moved_count": len(moved),
+                "moved": moved[:60],
+                "parked_count": len(items),
+                **saved,
+            }
+
+        if act == "restore":
+            restored = []
+            for nm in targets:
+                if nm in items:
+                    del items[nm]
+                    restored.append(nm)
+            note = f"已将 {len(restored)} 个零件放回原位"
+            saved = _save_viewer3d_parked(items, note=note)
+            return {
+                "ok": True,
+                "action": "restore",
+                "restored_count": len(restored),
+                "restored": restored[:60],
+                "parked_count": len(items),
+                **saved,
+            }
+
+        return {"ok": False, "error": f"Unknown set_aside action: {act}"}
+
+    def _t_viewer3d_data(args):
+        import base64 as _b64
+        import gzip as _gzip
+        a = args or {}
+        act = str(a.get("action") or "status").strip().lower()
+        if act == "status":
+            return _viewer3d_status_dict()
+
+        if act == "save_prefs":
+            saved = _save_viewer3d_prefs(
+                source=a.get("source"),
+                target_pid=a.get("target_pid"),
+                mode=a.get("mode"),
+            )
+            return {"ok": True, "prefs": saved}
+
+        if act == "parked":
+            p = _load_viewer3d_parked()
+            return {"ok": True, "rev": p.get("rev", 0), "items": p.get("items") or {}, "last_note": p.get("last_note") or ""}
+
+        if act == "set_aside":
+            sub = dict(a)
+            sub["action"] = a.get("sub_action") or "move_aside"
+            return _t_3d_set_aside(sub)
+
+        if act == "focus":
+            src = str(a.get("source") or "mech").strip().lower()
+            if src == "mech":
+                return _t_mech_focus({"body_name": a.get("body_name") or "", "pid": a.get("target_pid") or 0})
+            bbox = a.get("bbox")
+            if not (isinstance(bbox, list) and len(bbox) == 6):
+                return {"ok": False, "error": "缺少零件包围盒，无法同步定位"}
+            pid = int(a.get("target_pid") or 0)
+            if not pid:
+                insts = _list_live_scdm_instances()
+                if insts:
+                    pid = insts[0]["pid"]
+            return scdm_live_cmd("highlight", {"bboxes": [bbox]}, timeout=8.0, target_pid=pid)
+
+        if act == "mesh":
+            st = _viewer3d_status_dict()
+            prefs = st.get("prefs") or {}
+            req_src = str(a.get("source") or "auto").strip().lower()
+            force = bool(a.get("force", False))
+            src = _resolve_preferred_source(req_src, st)
+            if req_src in ("scdm", "mech"):
+                _save_viewer3d_prefs(source=req_src, target_pid=a.get("target_pid"))
+
+            target_pid = int(a.get("target_pid") or 0)
+            if src == "scdm":
+                insts = st["scdm_instances"]
+                if not target_pid:
+                    saved_pid = int(prefs.get("scdm_pid") or 0)
+                    if saved_pid and any(x["pid"] == saved_pid for x in insts):
+                        target_pid = saved_pid
+                    elif insts:
+                        target_pid = insts[0]["pid"]
+
+            lock, job = _viewer3d_export_state()
+            with lock:
+                job_snap = dict(job)
+
+            # Check if an async export for this source is already in flight
+            if job_snap.get("running") and job_snap.get("source") == src:
+                return {
+                    "ok": True,
+                    "pending": True,
+                    "source": src,
+                    "target_pid": target_pid,
+                    "elapsed_s": round(time.time() - float(job_snap.get("started_at") or time.time()), 1),
+                    "message": f"正在后台提取 {'SpaceClaim' if src == 'scdm' else 'Mechanical'} 轻量 3D 网格（已用时 {int(time.time() - float(job_snap.get('started_at') or time.time()))}s）…",
+                    "status": st,
+                }
+
+            bin_path = os.path.join(IPC_DIR, "mech_3d_latest.bin" if src == "mech" else "scdm_3d_latest.bin")
+            has_disk = os.path.isfile(bin_path) and os.path.getsize(bin_path) > 128
+
+            # Determine if we need to kick off a non-blocking background export
+            need_export = False
+            if src == "mech":
+                if st["mechanical_connected"] and (force or not has_disk or (time.time() - os.path.getmtime(bin_path) > 300.0)):
+                    need_export = True
+                elif not has_disk:
+                    return {"ok": False, "source": "mech", "error": "Mechanical 当前未运行且无缓存模型；请打开 Mechanical 或切换至 SpaceClaim", "status": st}
+            else:
+                meta = _read_json(os.path.join(IPC_DIR, "scdm_3d_latest.meta.json")) or {}
+                pid_changed = bool(target_pid and meta.get("pid") and int(meta.get("pid")) != int(target_pid))
+                if st["spaceclaim_connected"] and (force or not has_disk or pid_changed):
+                    need_export = True
+                elif not has_disk:
+                    return {"ok": False, "source": "scdm", "error": "SpaceClaim 当前未连接且无缓存模型", "status": st}
+
+            # If a recent background export just failed on this source, surface its error instead of looping
+            if need_export and (not force) and job_snap.get("error") and job_snap.get("source") == src and (time.time() - float(job_snap.get("done_at") or 0) < 15.0):
+                if not has_disk:
+                    return {"ok": False, "source": src, "error": job_snap["error"], "status": st}
+                need_export = False
+
+            if need_export:
+                _start_async_viewer3d_export(src, target_pid, force=force)
+                return {
+                    "ok": True,
+                    "pending": True,
+                    "source": src,
+                    "target_pid": target_pid,
+                    "elapsed_s": 0.0,
+                    "message": f"已启动后台提取 {'SpaceClaim' if src == 'scdm' else 'Mechanical'} 轻量 3D 网格，完成后自动缓存秒开…",
+                    "status": st,
+                }
+
+            with open(bin_path, "rb") as f:
+                raw_bin = f.read()
+
+            if src == "mech":
+                from_cache = not st["mechanical_connected"]
+                label = "Mechanical · 实时" if st["mechanical_connected"] else "Mechanical · 缓存预览（当前未连接）"
+            else:
+                from_cache = not st["spaceclaim_connected"]
+                picked = next((x for x in st["scdm_instances"] if x["pid"] == target_pid), None)
+                label = f"SpaceClaim · {picked['label'] if picked else '缓存预览'}"
+
+            ts_tag = int(os.path.getmtime(bin_path))
+            bin_url = f"http://127.0.0.1:{PORT}/api/viewer3d/bin?source={src}&t={ts_tag}"
+            gz = _gzip.compress(raw_bin, compresslevel=5) if len(raw_bin) <= 18 * 1024 * 1024 else b""
+            res_obj = {
+                "ok": True,
+                "pending": False,
+                "source": src,
+                "from_cache": from_cache,
+                "label": label,
+                "target_pid": target_pid,
+                "raw_bytes": len(raw_bin),
+                "gz_bytes": len(gz),
+                "bin_url": bin_url,
+                "status": st,
+            }
+            # Hard safety cap: never shove >4.5 MB gzipped base64 over Electron postMessage IPC
+            if gz and len(gz) <= 4_500_000:
+                res_obj["bin_gz_b64"] = _b64.b64encode(gz).decode("ascii")
+            else:
+                res_obj["large_binary"] = True
+            return res_obj
+
+        return {"ok": False, "error": f"Unknown viewer3d action: {act}"}
+
+    return {
+        "meshkit_open_3d_viewer": _t_open_3d_viewer,
+        "meshkit_3d_set_aside": _t_3d_set_aside,
+        "meshkit_viewer3d_data": _t_viewer3d_data,
+        "meshkit_status": _t_status,
+        "meshkit_playbook": _t_playbook,
+        "meshkit_set_mode": _t_set_mode,
+        "mech_diagnose_connection": _t_mech_diagnose,
+        "scdm_get_status": _t_scdm_status,
+        "scdm_get_feedback": _t_scdm_feedback,
+        "scdm_get_memory": _t_scdm_memory,
+        "mech_list_bodies": _t_mech_list_bodies,
+        "mech_auto_scan_groups": _t_mech_auto_scan,
+        "mech_apply_rename_group": _t_mech_apply_rename_group,
+        "mech_move_body_group": _t_mech_move_body,
+        "mech_list_materials": _t_mech_list_materials,
+        "mech_set_body_materials": _t_mech_set_body_materials,
+        "mech_analyze_contacts": _t_mech_analyze_contacts,
+        "mech_modify_contacts": _t_mech_modify_contacts,
+        "mech_focus_entity": _t_mech_focus,
+        "mech_refresh_geometry": _t_mech_refresh_geom,
+        "mech_get_mesh_status": _t_mech_mesh_status,
+        "mech_apply_mesh_settings": _t_mech_apply_mesh_settings,
+        "mech_generate_mesh": _t_mech_generate_mesh,
+        "mech_analyze_mesh_errors": _t_mech_mesh_errors,
+        "mech_tank_fluid_quality": _t_mech_tank_quality,
+        "solve_list_instances": _t_solve_list_instances,
+        "solve_monitor": _t_solve_monitor,
+        "solve_locate_errors": _t_solve_locate_errors,
+        "solve_focus_location": _t_solve_focus_location,
+        "solve_apply_fixes": _t_solve_apply_fixes,
+        "fluent_get_config": _t_fluent_config,
+        "fluent_apply_step": _t_fluent_apply,
+        "fluent_get_metrics": _t_fluent_metrics,
+        "report_collect_case_summary": _t_rep_case_summary,
+        "report_extract_pure_steel_shell": _t_rep_extract_shell,
+        "report_export_images": _t_rep_export_images,
+        "report_extract_red_zones": _t_rep_red_zones,
+        "report_list_schemes": _t_rep_list_schemes,
+        "report_generate_word": _t_rep_generate_word,
+        "meshkit_ai_inbox": lambda a: __import__("ai_relay").list_inbox(
+            IPC_DIR, agent=(a or {}).get("agent") or "all", status=(a or {}).get("status") or "pending_relay"
+        ),
+        "meshkit_ai_reply": lambda a: __import__("ai_relay").post_reply(
+            IPC_DIR, msg_id=(a or {}).get("msg_id") or "", reply=(a or {}).get("reply") or "", agent=(a or {}).get("agent") or "external_ai"
+        ),
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -4033,11 +6933,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id")
         self.end_headers()
         try:
             self.wfile.write(body)
         except Exception:
             pass
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
 
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"))
@@ -4061,35 +6974,243 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static("index.html")
             if path in ("/scdm", "/scdm/", "/scdm.html"):
                 return self._static("scdm.html")
+            if path in ("/organize", "/organize/", "/organize.html"):
+                return self._static("organize.html")
+            if path in ("/contacts", "/contacts/", "/contacts.html"):
+                return self._static("contacts.html")
+            if path in ("/solve", "/solve/", "/solve.html"):
+                return self._static("solve.html")
+            if path in ("/fluent", "/fluent/", "/fluent.html"):
+                return self._static("fluent.html")
+            if path in ("/report", "/report/", "/report.html"):
+                return self._static("report.html")
+            if path in ("/viewer3d", "/viewer3d/", "/viewer3d.html"):
+                return self._static("mcp_viewer3d.html")
+            if path == "/api/reports/file":
+                rel = (qs.get("path") or [""])[0].strip()
+                dl = (qs.get("download") or ["0"])[0] in ("1", "true", "yes")
+                rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+                cand = os.path.abspath(rel) if os.path.isabs(rel) else os.path.abspath(os.path.join(rep_root, rel))
+                if not (cand.startswith(rep_root + os.sep) and os.path.isfile(cand)):
+                    return self._json({"ok": False, "error": "文件不存在或路径越界"}, 404)
+                ext_l = os.path.splitext(cand)[1].lower()
+                ctype = {
+                    ".png": "image/png",
+                    ".jpg": "image/jpeg",
+                    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    ".csv": "text/csv; charset=utf-8",
+                    ".json": "application/json; charset=utf-8",
+                }.get(ext_l, "application/octet-stream")
+                with open(cand, "rb") as f:
+                    raw = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                if dl or ext_l in (".docx", ".csv"):
+                    from urllib.parse import quote
+                    fname = os.path.basename(cand)
+                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(fname)}")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if path == "/api/reports/list":
+                rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+                items = []
+                if os.path.isdir(rep_root):
+                    for root_d, _, fnames in os.walk(rep_root):
+                        for fn in fnames:
+                            if os.path.splitext(fn)[1].lower() in (".docx", ".csv", ".png"):
+                                full = os.path.join(root_d, fn)
+                                rel = os.path.relpath(full, rep_root).replace("\\", "/")
+                                st = os.stat(full)
+                                items.append({
+                                    "name": fn,
+                                    "rel": rel,
+                                    "path": full,
+                                    "ext": os.path.splitext(fn)[1].lower(),
+                                    "size_kb": round(st.st_size / 1024.0, 1),
+                                    "mtime": st.st_mtime,
+                                    "mtime_str": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+                                })
+                items.sort(key=lambda x: x["mtime"], reverse=True)
+                return self._json({"ok": True, "items": items[:60]})
+            if path == "/api/report/schemes":
+                import report_memory as _rm
+                return self._json(_rm.list_schemes(APP_DIR))
+            if path == "/api/fluent/report/status":
+                import fluent_report as _fr
+                return self._json(_fr.get_fluent_post_status(APP_DIR))
+            if path == "/api/report/ai_status":
+                import report_ai as _ra
+                jid = (qs.get("job_id") or [""])[0].strip()
+                return self._json(_ra.get_ai_report_job(jid))
             if path.startswith("/static/"):
                 return self._static(path[len("/static/"):])
+
+            if path == "/api/solve/instances":
+                import solve_monitor as _sm
+                return self._json(_sm.list_solve_instances(IPC_DIR))
+
+            if path in ("/api/solve/monitor", "/api/solve/status"):
+                import solve_monitor as _sm
+                pid_q = (qs.get("pid") or [""])[0].strip()
+                wdir_q = (qs.get("working_dir") or [""])[0].strip()
+                pid_i = int(pid_q) if pid_q.isdigit() else None
+                return self._json(_sm.get_solve_monitor(IPC_DIR, pid=pid_i, working_dir=wdir_q or None))
+
+            if path == "/openapi.json":
+                import ai_gateway as _ag
+                host = self.headers.get("Host") or f"{HOST}:{PORT}"
+                return self._json(_ag.build_openapi_spec(f"http://{host}"))
+
+            if path == "/api/v1/tools":
+                import ai_gateway as _ag
+                return self._json({"ok": True, "count": len(_ag.TOOLS), "tools": _ag.TOOLS})
+
+            if path == "/api/ai/playbook":
+                import ai_gateway as _ag
+                return self._json(_ag.build_ai_playbook("http://127.0.0.1:8765"))
+
+            if path == "/api/mech/diagnose":
+                import setup_ansys_plugins as _sap
+                import solve_monitor as _sm
+                d = _sap.diagnose_mechanical(ROOT, APP_DIR)
+                d["live_instances"] = _sm.list_solve_instances(IPC_DIR)
+                return self._json(d)
+
+            if path == "/api/ai/relay/status":
+                import ai_relay as _ar
+                return self._json(_ar.get_agents_status(IPC_DIR))
+
+            if path == "/api/ai/relay/inbox":
+                import ai_relay as _ar
+                ag = (qs.get("agent") or ["all"])[0]
+                st = (qs.get("status") or ["pending_relay"])[0]
+                return self._json(_ar.list_inbox(IPC_DIR, agent=ag, status=st))
+
+            if path == "/api/ai/relay/poll":
+                import ai_relay as _ar
+                mid = (qs.get("id") or [""])[0].strip() or None
+                return self._json(_ar.poll_message(IPC_DIR, msg_id=mid))
+
+            if path == "/api/ai/status":
+                import scdm_memory as _sm
+                cfg = _sm._load_llm_cfg(APP_DIR)
+                u = (cfg.get("base_url") or "").lower()
+                is_local = ("127.0.0.1" in u or "localhost" in u)
+                has_llm = bool((cfg.get("api_key") or "").strip() or is_local)
+                return self._json({
+                    "ok": True,
+                    "has_llm": has_llm,
+                    "model": cfg.get("model") or "deepseek-chat",
+                    "base_url": cfg.get("base_url") or "",
+                })
+
+            if path == "/api/ai/bridge_info":
+                import ai_gateway as _ag
+                host = self.headers.get("Host") or f"{HOST}:{PORT}"
+                cfg = load_config()
+                llm = dict(cfg.get("llm") or {})
+                has_key = bool((llm.get("api_key") or "").strip())
+                safe_llm = {
+                    "base_url": llm.get("base_url") or "https://api.deepseek.com/v1",
+                    "model": llm.get("model") or "deepseek-chat",
+                    "has_key": has_key,
+                    "api_key_masked": (llm["api_key"][:4] + "****" + llm["api_key"][-4:]) if has_key and len(llm["api_key"]) >= 10 else ("已配置" if has_key else ""),
+                }
+                info = _ag.build_integration_snippets(f"http://{host}", ROOT, sys.executable)
+                info.update({
+                    "ok": True,
+                    "providers": _ag.LLM_PROVIDERS,
+                    "llm": safe_llm,
+                    "tools": _ag.TOOLS,
+                })
+                return self._json(info)
+
+            if path == "/api/update/check":
+                import updater as _upd
+                force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                cfg = load_config()
+                return self._json(_upd.check_for_update(APP_DIR, updater_cfg=cfg.get("updater") or {}, force=force))
+
+            if path == "/api/update/status":
+                import updater as _upd
+                return self._json({"ok": True, **_upd.get_update_status()})
+
+            if path == "/api/viewer3d/parked":
+                p = _read_json(os.path.join(IPC_DIR, "viewer3d_parked.json"))
+                if not (isinstance(p, dict) and isinstance(p.get("items"), dict)):
+                    p = {"rev": 0, "items": {}, "last_note": ""}
+                return self._json({"ok": True, "rev": int(p.get("rev") or 0), "items": p.get("items") or {}, "last_note": p.get("last_note") or ""})
+
+            if path == "/api/viewer3d/bin":
+                src = (qs.get("source") or ["mech"])[0].strip().lower()
+                fp = os.path.join(IPC_DIR, "scdm_3d_latest.bin" if src == "scdm" else "mech_3d_latest.bin")
+                if not (os.path.isfile(fp) and os.path.getsize(fp) > 128):
+                    return self._json({"ok": False, "error": "3D 缓存文件不存在"}, 404)
+                with open(fp, "rb") as f:
+                    raw_bin = f.read()
+                return self._send(200, raw_bin, "application/octet-stream")
+
+            if path == "/api/mech/mesh3d":
+                force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "Mechanical 桥接代理未运行"}, 503)
+                out_bin = os.path.join(IPC_DIR, "mech_3d_latest.bin")
+                need_gen = force or (not os.path.isfile(out_bin)) or ((time.time() - os.path.getmtime(out_bin)) > 300.0)
+                if need_gen:
+                    r3d = call_bridge("export_mech_3d", {"out_path": out_bin}, timeout=120)
+                    if not (r3d and r3d.get("ok")) or not os.path.isfile(out_bin):
+                        return self._json({"ok": False, "error": (r3d or {}).get("error") or "导出 Mechanical 3D 网格失败"}, 500)
+                with open(out_bin, "rb") as f:
+                    raw_bin = f.read()
+                return self._send(200, raw_bin, "application/octet-stream")
 
             if path == "/api/ping":
                 _exp = _expected_agent_version()
                 return self._json({"ok": True, "bridge": bridge_alive(),
                                    "pid": os.getpid(), "time": time.strftime("%H:%M:%S"),
                                    "version": _exp or APP_VERSION,
-                                   "expected_agent_version": _exp})
+                                   "expected_agent_version": _exp,
+                                   "mode": current_mode()})
 
-            if path == "/api/job":
-                jid = (qs.get("id") or [""])[0].strip()
-                if not jid:
-                    with _JOBS_LOCK:
-                        items = [
-                            {k: v for k, v in j.items() if k != "result"}
-                            for j in sorted(_JOBS.values(),
-                                            key=lambda x: x.get("created_at", 0),
-                                            reverse=True)[:20]
-                        ]
-                    return self._json({"ok": True, "jobs": items})
-                with _JOBS_LOCK:
-                    job = _JOBS.get(jid)
-                    snap = dict(job) if job else None
-                if not snap:
-                    return self._json({"ok": False, "error": "任务不存在或已清理"}, 404)
-                snap["ok"] = True
-                snap["progress"] = _read_json(PROGRESS_PATH) or {}
-                return self._json(snap)
+            if path == "/api/mode":
+                return self._json({"ok": True, "mode": current_mode()})
+
+            if path == "/api/named_selections":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                res = call_bridge("list_named_selections", {}, timeout=60)
+                if res.get("ok"):
+                    cfg = load_config()
+                    saved_sz = cfg.get("ns_sizes") or {}
+                    saved_inf = cfg.get("ns_inflations") or {}
+                    saved_inf_d = cfg.get("ns_inf_details") or {}
+                    saved_curv = cfg.get("ns_curvatures") or {}
+                    for it in (res.get("items") or []):
+                        nm = it.get("name")
+                        if it.get("size_mm") is None and nm in saved_sz:
+                            it["saved_size_mm"] = saved_sz[nm]
+                        if not it.get("inflation_layers") and nm in saved_inf:
+                            it["saved_inflation_layers"] = saved_inf[nm]
+                        if nm in saved_inf_d and isinstance(saved_inf_d[nm], dict):
+                            if saved_inf_d[nm].get("option") is not None:
+                                it["saved_inflation_option"] = int(saved_inf_d[nm]["option"])
+                            if saved_inf_d[nm].get("first_layer_mm") is not None:
+                                it["saved_first_layer_mm"] = float(saved_inf_d[nm]["first_layer_mm"])
+                            if saved_inf_d[nm].get("growth_rate") is not None:
+                                it["saved_growth_rate"] = float(saved_inf_d[nm]["growth_rate"])
+                        if nm in saved_curv and isinstance(saved_curv[nm], dict):
+                            it["saved_capture_curvature"] = bool(saved_curv[nm].get("enabled"))
+                            if saved_curv[nm].get("angle") is not None:
+                                it["saved_curvature_angle"] = saved_curv[nm].get("angle")
+                            if saved_curv[nm].get("min_mm") is not None:
+                                it["saved_curvature_min"] = saved_curv[nm].get("min_mm")
+                return self._json(res)
+
+            if path == "/api/mech_addin/status":
+                return self._json(_mech_addin_status())
 
             if path == "/api/job":
                 jid = (qs.get("id") or [""])[0].strip()
@@ -4117,12 +7238,34 @@ class Handler(BaseHTTPRequestHandler):
                 lb = call_bridge("list_bodies", timeout=300)
                 if not lb.get("ok"):
                     return self._json({"ok": False, "error": lb.get("error")})
-                sys.path.insert(0, APP_DIR)
-                import geo_recognize
-                r = geo_recognize.recognize(lb.get("bodies") or [], kb_extra_rules())
+                r = _recognize_bodies(lb.get("bodies") or [])
                 r["groups"] = merge_custom_groups(r.get("groups") or {})
                 r["group_count"] = len(r["groups"])
+                r["mode"] = current_mode()
+                r["materials"] = lb.get("materials") or []
+                r["body_materials"] = {
+                    b["name"]: (b.get("material") or "")
+                    for b in (lb.get("bodies") or [])
+                    if b.get("name") and not b.get("suppressed")
+                }
                 return self._json(r)
+
+            if path == "/api/materials":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                return self._json(call_bridge("list_materials", timeout=30))
+
+            if path == "/api/material_library":
+                lib = load_material_library()
+                mech_mats = []
+                if bridge_alive():
+                    try:
+                        mr = call_bridge("list_materials", timeout=20)
+                        if mr.get("ok"):
+                            mech_mats = mr.get("materials") or []
+                    except Exception:
+                        pass
+                return self._json({"ok": True, "library": lib, "mech_materials": mech_mats})
 
             if path == "/api/zones":
                 if not bridge_alive():
@@ -4185,8 +7328,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "bridge_offline": True,
                                        "error": "桥接代理未运行。请在 Mechanical 里运行 bridge_agent.py"})
                 _tp_s = target_pid()
-                _st = cache_get(("status", _tp_s), 30,
-                                lambda: call_bridge("status", timeout=180))
+                _want_fresh = (qs.get("fresh") or ["0"])[0] in ("1", "true", "yes")
+                if _want_fresh:
+                    _CACHE.pop(("status", _tp_s), None)
+                    _st = call_bridge("status", timeout=60)
+                    if isinstance(_st, dict) and _st.get("ok"):
+                        _CACHE[("status", _tp_s)] = (time.time(), _st)
+                else:
+                    _st = cache_get(("status", _tp_s), 30,
+                                    lambda: call_bridge("status", timeout=180))
                 try:
                     _remember_failed(_st)      # status_remember
                 except Exception:
@@ -4591,6 +7741,76 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/premesh":
                 return self._json(premesh_check())
 
+            if path == "/api/scdm/live/status":
+                return self._json(scdm_live_status())
+
+            if path == "/api/scdm/last_scan":
+                d = _read_json(SCDM_RESULT)
+                if d and d.get("ok") and d.get("parts"):
+                    return self._json(d)
+                return self._json({"ok": False, "empty": True})
+
+            if path == "/api/scdm/process/last":
+                d = _read_json(SCDM_PROC_RES)
+                if d and d.get("ok") and d.get("issues"):
+                    return self._json(d)
+                return self._json({"ok": False, "empty": True})
+
+            if path == "/api/scdm/memory":
+                import scdm_memory as _sm
+                mem = _sm.load_memory(APP_DIR)
+                has_llm = bool(_sm._load_llm_cfg(APP_DIR).get("api_key"))
+                return self._json({"ok": True, "memory": mem, "has_llm": has_llm})
+
+            if path == "/api/fluent/config":
+                import fluent_setup as _fs
+                cfg = _fs.load_fluent_config(APP_DIR)
+                prev = _fs.preview_fluent_files(ROOT, cfg)
+                return self._json({
+                    "ok": True,
+                    "config": cfg,
+                    "preview": prev,
+                    "metrics": prev.get("metrics") or {},
+                    "presets": _fs.list_presets(APP_DIR),
+                    "env": _fs.detect_fluent_env(),
+                    "bridge": _fs.fluent_bridge_status(APP_DIR),
+                    "mech_bridge": bridge_alive(),
+                    "version": APP_VERSION,
+                })
+
+            if path == "/api/fluent/bridge/status":
+                import fluent_setup as _fs
+                return self._json({
+                    "ok": True,
+                    "bridge": _fs.fluent_bridge_status(APP_DIR),
+                    "env": _fs.detect_fluent_env(),
+                })
+
+            if path == "/api/fluent/download":
+                import fluent_setup as _fs
+                kind = ((qs.get("kind") or ["jou"])[0] or "jou").strip().lower()
+                cfg = _fs.load_fluent_config(APP_DIR)
+                res = _fs.write_fluent_files(ROOT, cfg)
+                fpath = res["scm_path"] if kind == "scm" else res["jou_path"]
+                text = res["scm_text"] if kind == "scm" else res["jou_text"]
+                fname = os.path.basename(fpath)
+                data = text.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+            if path == "/api/scdm/mesh_feedback":
+                import scdm_feedback as _fb
+                return self._json(_fb.list_feedback(APP_DIR))
+
+            if path == "/api/scdm/live/selection":
+                r = scdm_live_cmd("get_selection", {}, timeout=6.0)
+                return self._json(r)
+
             if path == "/api/scdm/models":
                 return self._json({"ok": True, "models": scdm_models(),
                                    "exe": scdm_exe()})
@@ -4612,6 +7832,17 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/favorites":
                 return self._json({"ok": True, "items": favorites_list()})
+
+            if path == "/api/tank_quality":
+                st = {}
+                if bridge_alive():
+                    try:
+                        _tp_q = target_pid()
+                        st = cache_get(("status", _tp_q), 60,
+                                       lambda: call_bridge("status", timeout=20))
+                    except Exception:
+                        st = {}
+                return self._json(_evaluate_tank_quality(st))
 
             if path == "/api/config":
                 return self._json({"ok": True, "config": load_config()})
@@ -4655,6 +7886,8 @@ class Handler(BaseHTTPRequestHandler):
          0.30, 0.10, u"lower", u"过低说明角部单元畸形"),
         (u"Skewness", u"偏斜度", u"越低越好", 0.80, 0.95, u"upper",
          u"大于 0.8 偏差、大于 0.95 不可接受；该区域需加密"),
+        (u"Orthogonal Quality", u"正交性", u"越高越好", 0.10, 0.01, u"lower",
+         u"低于 0.01 不可接受；需局部细化、检查膨胀层或修整尖角几何"),
         (u"Warping Factor", u"翘曲因子", u"越低越好", 0.05, 0.10, u"upper",
          u"薄板常见；建议用扫掠生成规整单元"),
         (u"Maximum Corner Angle", u"最大角", u"四面体理想 60~120°", 165.0, 175.0, u"upper",
@@ -4752,8 +7985,55 @@ class Handler(BaseHTTPRequestHandler):
             if level == "bad":
                 worst.append((rule[1], key_val, rule[6]))
 
+        # ================= 单储罐专属：流体域网格质量验收标准 =================
+        if current_mode() == "tank":
+            tq = _evaluate_tank_quality(st, metrics)
+            cls_map = {"pass": "ok", "fail": "alert", "pending": "muted", "not_meshed": "muted"}
+            parts.append(u"<h2>零、储罐流体域网格质量验收（倾斜率 &lt; 0.97 ｜ 正交性 &gt; 0.01 ｜ 长宽比 &lt; 100）</h2>")
+            parts.append(u"<p class='%s'>%s</p>" % (cls_map.get(tq["overall"], "muted"), tq["summary"]))
+            parts.append(u"<table><tr><th>验收指标</th><th>验收标准</th><th>最小 (Min)</th>"
+                         u"<th>平均 (Avg)</th><th>最大 (Max)</th><th>判定</th><th>整改建议</th></tr>")
+            for it in tq["items"]:
+                st_cls = it["status"] if it["status"] in ("good", "warn", "bad") else ""
+                tag_cls = st_cls or "warn"
+                parts.append(
+                    u"<tr class='%s'><td><b>%s</b><div class='sub'>%s</div></td>"
+                    u"<td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td>"
+                    u"<td><span class='tag %s'>%s</span></td>"
+                    u"<td class='tip'>%s</td></tr>"
+                    % (st_cls, it["label"], it["metric"], it["rule_text"],
+                       self._fmt_num(it["min"]), self._fmt_num(it["avg"]),
+                       self._fmt_num(it["max"]), tag_cls, it["verdict"],
+                       it["advice"] or u"—"))
+            parts.append(u"</table>")
+            parts.append(
+                u"<button id='tqb' onclick='runTankQ()' style=\"padding:8px 16px;"
+                u"font-size:14px;background:#0284c7;color:#fff;border:0;"
+                u"border-radius:7px;cursor:pointer;margin-bottom:8px\">一键运行流体域三项质量验收</button>"
+                u"<div id='tqbs' class='muted' style='margin-bottom:10px'></div>"
+                u"<script>"
+                u"async function runTankQ(){"
+                u"  const b=document.getElementById('tqb'), s=document.getElementById('tqbs');"
+                u"  b.disabled=true; s.textContent='正在依次计算 Skewness / Orthogonal Quality / Aspect Ratio…';"
+                u"  try{"
+                u"    const r=await fetch('/api/tank_quality',{method:'POST',"
+                u"      headers:{'Content-Type':'application/json'},"
+                u"      body:JSON.stringify({force:true})});"
+                u"    let j=await r.json();"
+                u"    if(j.need_confirm && confirm(j.message)){"
+                u"      const r2=await fetch('/api/tank_quality',{method:'POST',"
+                u"        headers:{'Content-Type':'application/json'},"
+                u"        body:JSON.stringify({force:true,confirm:true})});"
+                u"      j=await r2.json();"
+                u"    }"
+                u"    if(j.ok){ s.textContent='完成，正在刷新…'; location.reload(); }"
+                u"    else { s.textContent='失败：'+(j.error||j.message||''); b.disabled=false; }"
+                u"  }catch(e){ s.textContent='异常：'+e; b.disabled=false; }"
+                u"}"
+                u"</script>")
+
         # ================= 零、圆孔区域质量（全自动） =================
-        if hq:
+        if hq and current_mode() != "tank":
             parts.append(u"<h2>零、圆孔区域质量（全自动）</h2>")
             cats = hq.get("cats") or []
             if hq.get("error"):
@@ -4979,6 +8259,599 @@ tr:hover td{background:#141a22}
         parsed = urlparse(self.path)
         path = parsed.path
         try:
+            if path in ("/mcp", "/mcp/"):
+                import ai_gateway as _ag
+                body = self._body()
+                return self._json(_ag.handle_mcp_rpc(body, _build_ai_tool_ctx()))
+
+            if path.startswith("/api/v1/tools/"):
+                import ai_gateway as _ag
+                tname = path[len("/api/v1/tools/"):].strip("/")
+                body = self._body()
+                return self._json(_ag.dispatch_tool(tname, body, _build_ai_tool_ctx()))
+
+            if path == "/api/ai/relay/send":
+                import ai_relay as _ar
+                body = self._body()
+                return self._json(_ar.send_message(
+                    IPC_DIR, ROOT,
+                    target=body.get("target") or "antigravity",
+                    message=body.get("message") or "",
+                    step=body.get("step") or "general",
+                    step_label=body.get("step_label") or "MeshKit",
+                    context=body.get("context") or {},
+                    history=body.get("history") or [],
+                ))
+
+            if path == "/api/ai/relay/reply":
+                import ai_relay as _ar
+                body = self._body()
+                return self._json(_ar.post_reply(
+                    IPC_DIR,
+                    msg_id=body.get("msg_id") or "",
+                    reply=body.get("reply") or "",
+                    agent=body.get("agent") or "external_ai",
+                ))
+
+            if path == "/api/ai/relay/dsh_heartbeat":
+                import ai_relay as _ar
+                body = self._body()
+                return self._json(_ar.record_dsh_heartbeat(body))
+
+            if path == "/api/ai/relay/claim":
+                import ai_relay as _ar
+                body = self._body()
+                return self._json(_ar.claim_message(
+                    IPC_DIR,
+                    msg_id=body.get("msg_id") or "",
+                    agent=body.get("agent") or "deepseek_harness",
+                    progress=body.get("progress") or "",
+                    progress_only=bool(body.get("progress_only")),
+                ))
+
+            if path == "/api/ai/relay/install_dsh_plugin":
+                import ai_relay as _ar
+                return self._json(_ar.install_dsh_plugin(APP_DIR))
+
+            if path == "/api/ai/relay/auto_setup":
+                import setup_ai_integrations as _sai
+                return self._json(_sai.run_all(APP_DIR))
+
+            if path == "/api/update/apply":
+                import updater as _upd
+                body = self._body()
+                force_solve = bool(body.get("force", False))
+                if not force_solve:
+                    try:
+                        import solve_monitor as _sm_upd
+                        insts = (_sm_upd.list_mechanical_instances(IPC_DIR) or {}).get("instances") or []
+                        solving = [x for x in insts if x.get("is_solving")]
+                        if solving:
+                            return self._json({
+                                "ok": False,
+                                "blocked_by_solve": True,
+                                "error": f"检测到 Mechanical (PID {solving[0].get('pid')}) 正在求解计算中，为避免中断计算已暂停自动重启更新；请等待求解完成后再更新，或勾选强制更新。",
+                            }, 409)
+                    except Exception:
+                        pass
+                cfg = load_config()
+                return self._json(_upd.start_update(
+                    APP_DIR,
+                    ROOT,
+                    updater_cfg=cfg.get("updater") or {},
+                    download_url=str(body.get("download_url") or ""),
+                    expected_sha256=str(body.get("sha256") or ""),
+                    target_version=str(body.get("target_version") or ""),
+                ))
+
+            if path == "/api/update/config":
+                body = self._body()
+                cfg = load_config()
+                uc = dict(cfg.get("updater") or {})
+                if "github_repo" in body:
+                    uc["github_repo"] = str(body.get("github_repo") or "").strip()
+                if "custom_url" in body:
+                    uc["custom_url"] = str(body.get("custom_url") or "").strip()
+                cfg["updater"] = uc
+                save_config(cfg)
+                return self._json({"ok": True, "updater": uc})
+
+            if path == "/api/ansys/auto_setup":
+                import setup_ansys_plugins as _sap
+                return self._json(_sap.run_all(ROOT, APP_DIR))
+
+            if path == "/api/ai/chat":
+                import scdm_memory as _sm
+                body = self._body()
+                msg = (body.get("message") or "").strip()
+                step = (body.get("step") or "general").strip().lower()
+                step_label = (body.get("step_label") or step).strip()
+                ctx = body.get("context") or {}
+                hist = body.get("history") or []
+                if not msg:
+                    return self._json({"ok": False, "error": "请输入问题或想法"}, 400)
+
+                llm_cfg = _sm._load_llm_cfg(APP_DIR)
+                u = (llm_cfg.get("base_url") or "").lower()
+                has_llm = bool((llm_cfg.get("api_key") or "").strip() or ("127.0.0.1" in u or "localhost" in u))
+                if not has_llm:
+                    return self._json({
+                        "ok": True,
+                        "mode": "rule",
+                        "need_llm_config": True,
+                        "reply": (
+                            f"当前处于「{step_label}」页面，尚未配置大模型 API Key。\n"
+                            "你可以：\n"
+                            "1. 点右上角「⚙ 配置模型」（或顶部「AI 对接」）填入 DeepSeek / OpenAI / 本地 Ollama 地址即可开启智能问答；\n"
+                            "2. 或点下方「🚀 打包发外部AI」把当前页面上下文和你的想法一键复制给 Codex / DeepSeek Harness / Claude Code 等外部 AI 助手。"
+                        ),
+                    })
+
+                ctx_str = json.dumps(ctx, ensure_ascii=False)[:3500]
+                sys_prompt = (
+                    "你是 MeshKit AI 内置的 ANSYS 仿真工程专家助手（精通 SpaceClaim 几何前处理、Mechanical 分组/材料/接触/网格/非线性求解收敛诊断、Fluent 流体仿真）。\n"
+                    f"用户当前位于 MeshKit 工作流步骤：【{step_label}】。\n"
+                    f"以下是当前页面实时采集的工程上下文（JSON）：\n{ctx_str}\n\n"
+                    "回答原则：\n"
+                    "1. 紧扣当前页面的实时数据（具体零件名、接触 WB ID、迭代残差、Line Search、file.cnd 接触力/阻尼能等）给出直接、可落地的工程诊断与操作建议；\n"
+                    "2. 语言简洁专业（中文），分条列出关键结论与下一步操作，避免空泛套话。"
+                )
+                msgs = [{"role": "system", "content": sys_prompt}]
+                for h in hist[-8:]:
+                    if isinstance(h, dict) and h.get("role") in ("user", "assistant") and h.get("content"):
+                        msgs.append({"role": h["role"], "content": str(h["content"])[:1800]})
+                msgs.append({"role": "user", "content": msg})
+                try:
+                    reply = _sm._call_llm_messages(msgs, llm_cfg)
+                    return self._json({"ok": True, "mode": "llm", "model": llm_cfg.get("model"), "reply": reply})
+                except Exception as exc:
+                    return self._json({"ok": False, "error": "大模型调用失败：" + str(exc)[:200]}, 500)
+
+            if path == "/api/ai/handoff":
+                body = self._body()
+                step_label = (body.get("step_label") or "MeshKit").strip()
+                idea = (body.get("idea") or "").strip()
+                ctx = body.get("context") or {}
+                lines = [
+                    f"【MeshKit AI 跨步骤协同上下文 · {step_label}】",
+                    f"时间：{time.strftime('%Y-%m-%d %H:%M:%S')}",
+                    f"工程目录：{ROOT}",
+                ]
+                if idea:
+                    lines.append(f"用户需求/想法：{idea}")
+                lines.append("当前页面实时状态：")
+                lines.append(json.dumps(ctx, ensure_ascii=False, indent=2)[:4000])
+                prompt_text = "\n".join(lines)
+                hdir = os.path.join(IPC_DIR, "handoff")
+                os.makedirs(hdir, exist_ok=True)
+                hfile = os.path.join(hdir, "handoff_latest.txt")
+                try:
+                    with open(hfile, "w", encoding="utf-8") as f:
+                        f.write(prompt_text)
+                except Exception:
+                    hfile = ""
+                clip_ok = _set_clipboard(prompt_text)
+                return self._json({
+                    "ok": True,
+                    "clipboard": clip_ok,
+                    "handoff_file": hfile,
+                    "prompt_text": prompt_text,
+                })
+
+            if path == "/api/ai/llm_test":
+                import ai_gateway as _ag
+                body = self._body()
+                cfg = load_config().get("llm") or {}
+                burl = (body.get("base_url") or cfg.get("base_url") or "https://api.deepseek.com/v1").strip()
+                akey = (body.get("api_key") or "").strip()
+                if not akey:
+                    akey = (cfg.get("api_key") or "").strip()
+                mdl = (body.get("model") or cfg.get("model") or "deepseek-chat").strip()
+                return self._json(_ag.test_llm_connection(burl, akey, mdl))
+
+            if path == "/api/solve/audit":
+                import solve_monitor as _sm
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "solve_audit", body, timeout=90)
+                if res and res.get("ok"):
+                    _sm.update_pid_cache(int(pid_v), res.get("working_dir"), res.get("contact_name_map"))
+                return self._json(res)
+
+            if path == "/api/solve/locate_errors":
+                import solve_monitor as _sm
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "请先选择目标 Mechanical 实例 PID"}, 400)
+                pid_i = int(pid_v)
+                mon = _sm.get_solve_monitor(IPC_DIR, pid=pid_i, working_dir=body.get("working_dir"))
+                inst = mon.get("instance") or {}
+                if inst.get("is_solving"):
+                    return self._json({"ok": False, "error": "当前实例正在求解中，为避免阻塞 Mechanical UI 暂不执行模型树反查，请待求解停止/结束后再点击定位"}, 409)
+                ed = mon.get("error_diagnosis") or {}
+                loc_req = ed.get("locatable") or {}
+                nids = body.get("node_ids") if body.get("node_ids") is not None else (loc_req.get("node_ids") or [])
+                eids = body.get("element_ids") if body.get("element_ids") is not None else (loc_req.get("element_ids") or [])
+                res = call_bridge_pid(pid_i, "locate_solver_entities", {
+                    "node_ids": nids,
+                    "element_ids": eids,
+                    "include_messages": True,
+                }, timeout=35)
+                if not (res and res.get("ok")):
+                    return self._json(res or {"ok": False, "error": "反查 Mechanical 实体失败"})
+                # 将 Mechanical Messages 一并融合进错误诊断列表，并回填每个报错对应的真实中文零件名与 3D 坐标
+                merged_diag = _sm.analyze_solver_errors(
+                    mon.get("solve_out"), mon.get("file_err"), mon.get("file_cnd"),
+                    mech_messages=res.get("mech_messages") or [],
+                )
+                nmap = res.get("nodes") or {}
+                emap = res.get("elements") or {}
+                for it in (merged_diag.get("items") or []):
+                    ent = it.get("entities") or {}
+                    resolved = []
+                    for nid in (ent.get("node_ids") or [])[:4]:
+                        rinfo = nmap.get(str(nid))
+                        if rinfo:
+                            resolved.append(dict(rinfo, kind="node", id=nid))
+                    for eid in (ent.get("element_ids") or [])[:4]:
+                        rinfo = emap.get(str(eid))
+                        if rinfo:
+                            resolved.append(dict(rinfo, kind="element", id=eid))
+                    it["resolved_locations"] = resolved
+                return self._json({
+                    "ok": True,
+                    "pid": pid_i,
+                    "nodes": nmap,
+                    "elements": emap,
+                    "mech_messages": res.get("mech_messages") or [],
+                    "error_diagnosis": merged_diag,
+                })
+
+            if path == "/api/solve/focus_location":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "请先选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "focus_solver_location", body, timeout=25)
+                return self._json(res or {"ok": False, "error": "Mechanical 定位失败"})
+
+            if path == "/api/solve/ai_diagnose":
+                import ai_relay as _ar
+                body = self._body()
+                target = (body.get("target_ai") or "auto").strip()
+                if target == "auto":
+                    st_all = _ar.get_agents_status(IPC_DIR)
+                    agents = (st_all or {}).get("agents") or {}
+                    if (agents.get("deepseek_harness") or {}).get("direct"):
+                        target = "deepseek_harness"
+                    elif (agents.get("antigravity") or {}).get("direct"):
+                        target = "antigravity"
+                    else:
+                        target = "deepseek_harness"
+                proj = body.get("project") or "当前 ANSYS Mechanical 模型"
+                diag = body.get("error_diagnosis") or {}
+                items = (diag.get("items") or [])[:12]
+                cnd_top = (body.get("cnd_top5") or [])[:5]
+                tail = (body.get("solve_out_tail") or [])[-35:]
+                lines = [
+                    "你是资深 ANSYS Mechanical 求解排错与自动修复专家。请根据以下实测求解报错、已反查的报错位置/零件/坐标及接触诊断，用简明中文回答：",
+                    "1. 【出错位置与核心根因】（逐条指出最关键的致命错误或高危警告发生在哪一步、哪个零件/坐标/接触对、物理原因是什么；无害系统提示简述即可）",
+                    "2. 【按优先级排序的解决方案与复核要点】",
+                    "3. 【必须放在回答最末尾的结构化自动修复 JSON 块】：MeshKit 前端会自动解析你末尾的 ```json ... ``` 代码块，让用户勾选并一键在 Mechanical 中自动落地执行！",
+                    "",
+                    "可调用的自动修复 action 白名单与精确参数格式如下（严禁编造不存在的 action 或虚构 WB ID，只能用下方实测数据里真实出现的 wb_id / body_name / body_oid）：",
+                    "- action=\"set_analysis_settings\": params 可选字段 { \"large_deflection\": true/false, \"weak_springs\": \"Off\"|\"On\"|\"ProgramControlled\", \"solver_type\": \"Direct\"|\"Iterative\"|\"ProgramControlled\", \"auto_time_stepping\": \"On\"|\"Off\", \"initial_substeps\": 20, \"min_substeps\": 5, \"max_substeps\": 200, \"nr_residuals\": 3 }",
+                    "- action=\"fix_contact_properties\": params 可选字段 { \"oids\": [8463, 8469], \"scope\": \"nonlinear\"|\"bonded\"|\"all\"(不填 oids 时生效), \"contact_type\": \"Bonded\"|\"NoSeparation\"|\"Frictionless\"|\"Frictional\", \"friction_coefficient\": 0.15, \"formulation\": \"AugmentedLagrange\"|\"PurePenalty\"|\"NormalLagrange\"|\"MPC\", \"normal_stiffness_factor\": 0.2, \"update_stiffness\": \"EachIteration\"|\"EachIterationAggressive\"|\"Never\", \"interface_treatment\": \"AdjustToTouch\"|\"AddOffsetRampedEffects\"|\"AddOffsetNoRamping\", \"pinball_mm\": 15.0, \"shell_thickness_effect\": true, \"stabilization_damping\": 0.0, \"suppress\": false }",
+                    "- action=\"zero_damping\": params 可选 { \"oids\": [...] }（将非线性接触虚假阻尼归零）",
+                    "- action=\"fix_double_sided\": params 可选 { \"oids\": [...] }（修复非线性接触双面法向抵消）",
+                    "- action=\"clean_bonded_non_horiz\": params { \"oids\": [...], \"nz_tol\": 0.9 }（清理 Bonded 误选非水平侧面）",
+                    "- action=\"refine_body_mesh\": params { \"body_names\": [\"薄壁门框\"], \"body_oids\": [...], \"element_size_mm\": 12.0, \"sweep_divisions\": 2 }（对畸变或单层薄壁零件加局部尺寸或 2 层扫掠）",
+                    "- action=\"set_body_material\": params { \"body_names\": [...], \"body_oids\": [...], \"material_name\": \"Q235\" }",
+                    "",
+                    "末尾 JSON 块必须严格遵循以下结构（优先给出 2~5 条最安全、最直接有效的可执行修复项；涉及删除/抑制接触等高风险动作务必标 risk=\"high\"）：",
+                    "```json",
+                    "{",
+                    "  \"summary\": \"一句话总结自动修复目标\",",
+                    "  \"fixes\": [",
+                    "    {",
+                    "      \"id\": \"fix_1\",",
+                    "      \"title\": \"简明中文修复标题\",",
+                    "      \"priority\": \"P0\",",
+                    "      \"risk\": \"low\",",
+                    "      \"reason\": \"为什么做这项修改（引用具体指标/接触号/警告）\",",
+                    "      \"action\": \"set_analysis_settings\",",
+                    "      \"params\": { \"auto_time_stepping\": \"On\", \"initial_substeps\": 20, \"max_substeps\": 200, \"nr_residuals\": 3 }",
+                    "    }",
+                    "  ]",
+                    "}",
+                    "```",
+                    "",
+                    "工程名称：" + str(proj),
+                    "诊断总览：" + str(diag.get("headline") or ""),
+                    "",
+                    "=== 解析到的报错与警告条目 ===",
+                    json.dumps(items, ensure_ascii=False, indent=2),
+                    "",
+                    "=== file.cnd 接触力剧变 Top 5 ===",
+                    json.dumps(cnd_top, ensure_ascii=False, indent=2),
+                    "",
+                    "=== solve.out 尾段日志 ===",
+                    "\n".join(str(x) for x in tail),
+                ]
+                prompt = "\n".join(lines)
+                sent = _ar.send_message(
+                    IPC_DIR, ROOT,
+                    target=target,
+                    message=prompt,
+                    step="solve",
+                    step_label="5 求解监控 · AI 排错与自动修复规划",
+                    context={"project": proj, "error_count": diag.get("error_count", 0)},
+                    history=[],
+                )
+                return self._json(sent)
+
+            if path == "/api/solve/apply_fixes":
+                import solve_monitor as _sm
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                pid_i = int(pid_v)
+                fixes = body.get("fixes") or []
+                if not isinstance(fixes, list) or not fixes:
+                    return self._json({"ok": False, "error": "请至少勾选 1 项待执行的自动修复动作"}, 400)
+                # 严防在求解进行中操作 Mechanical UI
+                insts = (_sm.list_solve_instances(IPC_DIR) or {}).get("instances") or []
+                cur_inst = next((x for x in insts if int(x.get("pid") or 0) == pid_i), None)
+                if cur_inst and cur_inst.get("is_solving"):
+                    return self._json({"ok": False, "error": "当前实例正在求解中，请先等待求解停止/结束后再执行自动修复"}, 409)
+                res = call_bridge_pid(pid_i, "apply_solver_fixes", {"fixes": fixes}, timeout=120)
+                return self._json(res or {"ok": False, "error": "Mechanical 执行自动修复超时或失败"})
+
+            if path == "/api/solve/fix_contacts":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "solve_fix_contacts", body, timeout=120)
+                return self._json(res)
+
+            if path == "/api/solve/set_params":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "solve_set_params", body, timeout=90)
+                return self._json(res)
+
+            if path == "/api/solve/set_material":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "set_materials", body, timeout=90)
+                return self._json(res)
+
+            if path == "/api/solve/preview_faces":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "result_preview_faces", body, timeout=90)
+                return self._json(res)
+
+            if path == "/api/solve/extract_result":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "result_extract_faces", body, timeout=180)
+                return self._json(res)
+
+            if path == "/api/solve/case_summary":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "collect_case_summary", body, timeout=60)
+                return self._json(res)
+
+            if path == "/api/solve/capture_camera":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                res = call_bridge_pid(int(pid_v), "capture_current_camera", body, timeout=30)
+                return self._json(res)
+
+            if path == "/api/report/schemes/save":
+                import report_memory as _rm
+                return self._json(_rm.save_scheme(APP_DIR, self._body()))
+
+            if path == "/api/report/schemes/delete":
+                import report_memory as _rm
+                body = self._body()
+                return self._json(_rm.delete_scheme(APP_DIR, body.get("id")))
+
+            if path == "/api/report/schemes/match":
+                import report_memory as _rm
+                body = self._body()
+                return self._json(_rm.match_best_scheme(
+                    APP_DIR,
+                    body.get("case_summary"),
+                    solver_type=body.get("solver_type") or "mechanical",
+                ))
+
+            if path == "/api/report/ai_generate":
+                import report_ai as _ra
+                return self._json(_ra.start_ai_report_job(IPC_DIR, ROOT, self._body(), app_dir=APP_DIR, call_bridge_pid_fn=call_bridge_pid))
+
+            if path == "/api/report/ai_plan_shots":
+                import report_ai as _ra
+                return self._json(_ra.start_ai_shot_job(IPC_DIR, APP_DIR, ROOT, self._body(), call_bridge_pid))
+
+            if path == "/api/fluent/report/metrics":
+                import fluent_report as _fr
+                body = self._body()
+                return self._json(_fr.query_fluent_metrics(
+                    APP_DIR,
+                    inlet_zone=body.get("inlet_zone") or "",
+                    outlet_zone=body.get("outlet_zone") or "",
+                    fluid_zone=body.get("fluid_zone") or "",
+                    species_field=body.get("species_field") or "",
+                ))
+
+            if path == "/api/fluent/report/capture_view":
+                import fluent_report as _fr
+                body = self._body()
+                return self._json(_fr.capture_fluent_view(APP_DIR, body.get("view_name") or ""))
+
+            if path == "/api/fluent/report/export_images":
+                import fluent_report as _fr
+                return self._json(_fr.export_fluent_images(APP_DIR, ROOT, self._body()))
+
+            if path == "/api/fluent/report/generate":
+                import report_generator as _rg
+                from urllib.parse import quote
+                body = self._body()
+                rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+                os.makedirs(rep_root, exist_ok=True)
+                proj_clean = re.sub(r'[^A-Za-z0-9_\u4e00-\u9fff\-]+', '_', str(body.get("project_name") or "Fluent流体仿真")).strip("_")
+                fname = f"{proj_clean}_Fluent精简分析报告_{time.strftime('%Y%m%d_%H%M%S')}.docx"
+                out_path = os.path.join(rep_root, fname)
+                def _resolve_fl_img(v):
+                    s = str(v or "").strip()
+                    if not s:
+                        return ""
+                    cand = os.path.abspath(s) if os.path.isabs(s) else os.path.abspath(os.path.join(rep_root, s))
+                    return cand if (cand.startswith(rep_root + os.sep) and os.path.isfile(cand)) else ""
+                body["mesh_image"] = _resolve_fl_img(body.get("mesh_image"))
+                for c in (body.get("cases") or []):
+                    for ik in ("velocity_image", "pressure_image", "species_image", "temperature_image", "vector_image", "pathlines_image"):
+                        if ik in c:
+                            c[ik] = _resolve_fl_img(c.get(ik))
+                    if isinstance(c.get("custom_images"), list):
+                        for ci in c["custom_images"]:
+                            if isinstance(ci, dict) and ci.get("path"):
+                                ci["path"] = _resolve_fl_img(ci.get("path"))
+                for ch in (body.get("custom_chapters") or []):
+                    if isinstance(ch, dict) and isinstance(ch.get("images"), list):
+                        for ci in ch["images"]:
+                            if isinstance(ci, dict) and ci.get("path"):
+                                ci["path"] = _resolve_fl_img(ci.get("path"))
+                res = _rg.generate_fluent_report(out_path, body)
+                if res.get("ok"):
+                    rel = os.path.relpath(out_path, rep_root).replace("\\", "/")
+                    res["filename"] = fname
+                    res["rel"] = rel
+                    res["download_url"] = "/api/reports/file?download=1&path=" + quote(rel)
+                return self._json(res)
+
+            if path == "/api/solve/export_images":
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+                if not body.get("out_dir"):
+                    tag = re.sub(r'[^A-Za-z0-9_\u4e00-\u9fff\-]+', '_', str(body.get("case_tag") or f"pid{pid_v}")).strip("_")
+                    body["out_dir"] = os.path.join(rep_root, f"screenshots_{tag}_{time.strftime('%Y%m%d_%H%M%S')}")
+                os.makedirs(body["out_dir"], exist_ok=True)
+                res = call_bridge_pid(int(pid_v), "export_report_images", body, timeout=240)
+                if res and res.get("ok"):
+                    from urllib.parse import quote
+                    for it in (res.get("exported") or []):
+                        p0 = it.get("path") or ""
+                        if p0 and os.path.abspath(p0).startswith(rep_root + os.sep):
+                            rel = os.path.relpath(p0, rep_root).replace("\\", "/")
+                            it["rel"] = rel
+                            it["url"] = "/api/reports/file?path=" + quote(rel)
+                return self._json(res)
+
+            if path == "/api/solve/red_zones":
+                import report_generator as _rg
+                from urllib.parse import quote
+                body = self._body()
+                pid_v = body.get("pid")
+                if not pid_v:
+                    return self._json({"ok": False, "error": "多实例安全保护：请先显式选择目标 Mechanical 实例 PID"}, 400)
+                rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+                tag = re.sub(r'[^A-Za-z0-9_\u4e00-\u9fff\-]+', '_', str(body.get("project") or f"pid{pid_v}")).strip("_")
+                out_dir = body.get("out_dir") or os.path.join(rep_root, f"red_zones_{tag}_{time.strftime('%Y%m%d_%H%M%S')}")
+                body["out_dir"] = out_dir
+                os.makedirs(out_dir, exist_ok=True)
+                res = call_bridge_pid(int(pid_v), "extract_red_zones", body, timeout=240)
+                if res and res.get("ok"):
+                    for it in (res.get("exported_images") or []):
+                        p0 = it.get("path") or ""
+                        if p0 and os.path.abspath(p0).startswith(rep_root + os.sep):
+                            rel = os.path.relpath(p0, rep_root).replace("\\", "/")
+                            it["rel"] = rel
+                            it["url"] = "/api/reports/file?path=" + quote(rel)
+                    if body.get("export_package", True) and (res.get("points") or []):
+                        meta = {
+                            "project": body.get("project") or res.get("result_name") or "储罐结构",
+                            "allowable_mpa": res.get("allowable_mpa"),
+                            "material_name": body.get("material_name") or "",
+                            "yield_mpa": body.get("yield_mpa"),
+                            "safety_factor": body.get("safety_factor"),
+                            "min_dist_mm": res.get("min_dist_mm"),
+                            "total_over_nodes": res.get("total_over_nodes"),
+                            "ext_count": res.get("ext_count"),
+                            "int_count": res.get("int_count"),
+                        }
+                        pkg = _rg.export_red_zone_package(out_dir, meta, res.get("points"), res.get("exported_images"))
+                        for k in ("docx_path", "csv_path"):
+                            p0 = pkg.get(k) or ""
+                            if p0 and os.path.abspath(p0).startswith(rep_root + os.sep):
+                                rel = os.path.relpath(p0, rep_root).replace("\\", "/")
+                                pkg[k.replace("_path", "_url")] = "/api/reports/file?download=1&path=" + quote(rel)
+                                pkg[k.replace("_path", "_rel")] = rel
+                        res["package"] = pkg
+                return self._json(res)
+
+            if path == "/api/solve/generate_report":
+                import report_generator as _rg
+                from urllib.parse import quote
+                body = self._body()
+                rep_root = os.path.abspath(os.path.join(ROOT, "reports"))
+                os.makedirs(rep_root, exist_ok=True)
+                proj_clean = re.sub(r'[^A-Za-z0-9_\u4e00-\u9fff\-]+', '_', str(body.get("project_name") or "储罐仿真")).strip("_")
+                fname = f"{proj_clean}_领导审阅版仿真报告_{time.strftime('%Y%m%d_%H%M%S')}.docx"
+                out_path = os.path.join(rep_root, fname)
+                # 将前端传入的 rel 路径还原为绝对路径（严格限定在 rep_root 内）
+                def _resolve_img(v):
+                    s = str(v or "").strip()
+                    if not s:
+                        return ""
+                    cand = os.path.abspath(s) if os.path.isabs(s) else os.path.abspath(os.path.join(rep_root, s))
+                    return cand if (cand.startswith(rep_root + os.sep) and os.path.isfile(cand)) else ""
+                body["geometry_image"] = _resolve_img(body.get("geometry_image"))
+                body["mesh_image"] = _resolve_img(body.get("mesh_image"))
+                for c in (body.get("cases") or []):
+                    for ik in ("hydro_image", "loads_image", "total_stress_image", "total_deform_image", "shell_ext_image", "shell_int_image"):
+                        if ik in c:
+                            c[ik] = _resolve_img(c.get(ik))
+                    if isinstance(c.get("custom_images"), list):
+                        for ci in c["custom_images"]:
+                            if isinstance(ci, dict) and ci.get("path"):
+                                ci["path"] = _resolve_img(ci.get("path"))
+                for ch in (body.get("custom_chapters") or []):
+                    if isinstance(ch, dict) and isinstance(ch.get("images"), list):
+                        for ci in ch["images"]:
+                            if isinstance(ci, dict) and ci.get("path"):
+                                ci["path"] = _resolve_img(ci.get("path"))
+                res = _rg.generate_executive_report(out_path, body)
+                if res.get("ok"):
+                    rel = os.path.relpath(out_path, rep_root).replace("\\", "/")
+                    res["filename"] = fname
+                    res["rel"] = rel
+                    res["download_url"] = "/api/reports/file?download=1&path=" + quote(rel)
+                return self._json(res)
+
             if path == "/api/cancel":
                 # 直接写文件下指令，不经过机械端，所以即使它正忙也能立刻生效
                 try:
@@ -5143,19 +9016,44 @@ tr:hover td{background:#141a22}
                 data = quality_bodies(st, force=bool(body.get("force")))
                 return self._json({"ok": True, "data": data})
 
+            if path == "/api/tank_quality":
+                body = self._body()
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                st = call_bridge("status", timeout=60)
+                els = els_of(st)
+                if els <= 0:
+                    ev = _evaluate_tank_quality(st, {})
+                    ev["ok"] = False
+                    ev["error"] = u"当前模型尚未生成网格（0 单元），请先点击「生成网格」后再验收。"
+                    return self._json(ev)
+                if els > 2000000 and not body.get("confirm"):
+                    return self._json({
+                        "ok": False, "need_confirm": True,
+                        "elements": els,
+                        "message": u"网格规模较大（%s 单元），逐项评估三项指标可能需要 1~3 分钟。确认继续？"
+                                   % "{:,}".format(els)})
+                res = _quality_run(st, TANK_FLUID_QUALITY_METRICS,
+                                   force=bool(body.get("force")))
+                ev = _evaluate_tank_quality(st, res.get("items") or {})
+                ev["computed_now"] = res.get("computed") or []
+                return self._json(ev)
+
             if path == "/api/quality_run":
                 body = self._body()
                 if not bridge_alive():
                     return self._json({"ok": False, "error": "桥接代理未运行"})
                 st = call_bridge("status", timeout=60)
-                names = body.get("names") or _QUALITY_DEFAULT
+                default_names = (TANK_FLUID_QUALITY_METRICS
+                                 if current_mode() == "tank" else _QUALITY_DEFAULT)
+                names = body.get("names") or default_names
                 if els_of(st) > 800000 and not body.get("confirm"):
                     return self._json({
                         "ok": False, "need_confirm": True,
                         "elements": els_of(st),
                         "message": "网格规模较大（%s 单元），质量计算较慢且占用内存。"
                                    "确认后再执行。" % "{:,}".format(els_of(st))})
-                res = _quality_run(st, names)
+                res = _quality_run(st, names, force=bool(body.get("force")))
                 return self._json(res)
 
             if path == "/api/hole":
@@ -5177,6 +9075,109 @@ tr:hover td{background:#141a22}
                 except Exception:
                     pass
                 return self._json({"ok": True, "hole_cats": cats})
+
+            if path == "/api/mode":
+                body = self._body()
+                m = set_mode(body.get("mode") or "container")
+                return self._json({"ok": True, "mode": m})
+
+            if path == "/api/named_selections/apply":
+                body = self._body()
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                items = body.get("items") or []
+                res = call_bridge("apply_ns_refinement", {"items": items}, timeout=300)
+                if res.get("ok") or res.get("applied") or res.get("inflations"):
+                    try:
+                        cfg = load_config()
+                        ns_sz = dict(cfg.get("ns_sizes") or {})
+                        ns_inf = dict(cfg.get("ns_inflations") or {})
+                        ns_inf_d = dict(cfg.get("ns_inf_details") or {})
+                        ns_curv = dict(cfg.get("ns_curvatures") or {})
+                        for it in items:
+                            nm = (it.get("name") or "").strip()
+                            if not nm:
+                                continue
+                            v = it.get("size")
+                            if v not in (None, ""):
+                                ns_sz[nm] = float(v)
+                            else:
+                                ns_sz.pop(nm, None)
+                            lv = it.get("inflation_layers")
+                            if lv and int(lv) >= 2:
+                                ns_inf[nm] = int(lv)
+                                _opt = it.get("inflation_option")
+                                _fh = it.get("first_layer_mm")
+                                _gr = it.get("inflation_growth_rate")
+                                ns_inf_d[nm] = {
+                                    "option": int(_opt) if _opt not in (None, "") else 1,
+                                    "first_layer_mm": float(_fh) if _fh not in (None, "") else None,
+                                    "growth_rate": float(_gr) if _gr not in (None, "") else 1.2,
+                                }
+                            elif "inflation_layers" in it:
+                                ns_inf.pop(nm, None)
+                                ns_inf_d.pop(nm, None)
+                            if "capture_curvature" in it:
+                                en = bool(it.get("capture_curvature"))
+                                ang = it.get("curvature_angle")
+                                cmin = it.get("curvature_min")
+                                ns_curv[nm] = {
+                                    "enabled": en,
+                                    "angle": float(ang) if ang not in (None, "") else None,
+                                    "min_mm": float(cmin) if cmin not in (None, "") else None,
+                                }
+                        cfg["ns_sizes"] = ns_sz
+                        cfg["ns_inflations"] = ns_inf
+                        cfg["ns_inf_details"] = ns_inf_d
+                        cfg["ns_curvatures"] = ns_curv
+                        save_config(cfg)
+                        cache_invalidate()
+                    except Exception:
+                        pass
+                return self._json(res)
+
+            if path == "/api/set_units":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                res = call_bridge("set_units", {}, timeout=30)
+                try:
+                    cache_invalidate()
+                except Exception:
+                    pass
+                return self._json(res)
+
+            if path == "/api/refresh_geometry":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                res = call_bridge("refresh_geometry", {}, timeout=180)
+                try:
+                    cache_invalidate()
+                except Exception:
+                    pass
+                return self._json(res)
+
+            if path == "/api/highlight_faces":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                body = self._body()
+                fids = body.get("face_ids") or []
+                ns_name = str(body.get("name") or "ERR_DIAG_FACES").strip() or "ERR_DIAG_FACES"
+                return self._json(call_bridge("highlight_faces",
+                                              {"face_ids": fids, "name": ns_name},
+                                              timeout=30))
+
+            if path == "/api/reload_agent":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                res = call_bridge("reload_self", {}, timeout=30)
+                try:
+                    cache_invalidate()
+                except Exception:
+                    pass
+                return self._json(res)
+
+            if path == "/api/mech_addin/install":
+                return self._json(_mech_addin_install())
 
             if path == "/api/connect":
                 body = self._body()
@@ -5216,6 +9217,387 @@ tr:hover td{background:#141a22}
                     pass
                 return self._json({"ok": True, "released": _n,
                                    "message": "已重置桥接锁，可重新操作"})
+
+            if path == "/api/scdm/live/suppress":
+                body = self._body()
+                r = scdm_live_suppress(
+                    dims_list=body.get("dims_list") or [],
+                    suppress=bool(body.get("suppress", True)),
+                    hide=bool(body.get("hide", True)),
+                    tol_mm=float(body.get("tol_mm") or 0.6),
+                    target_pid=int(body.get("target_pid") or 0),
+                    bboxes=body.get("bboxes") or None)
+                return self._json(r)
+
+            if path == "/api/scdm/live/highlight":
+                body = self._body()
+                r = scdm_live_highlight(
+                    dims_list=body.get("dims_list") or None,
+                    mode=body.get("mode") or "",
+                    tol_mm=float(body.get("tol_mm") or 0.6),
+                    bboxes=body.get("bboxes") or None,
+                    target_pid=int(body.get("target_pid") or 0))
+                return self._json(r)
+
+            if path == "/api/scdm/process/diagnose":
+                body = self._body()
+                r = scdm_process_diagnose(
+                    model=(body.get("model") or "").strip(),
+                    target_pid=int(body.get("target_pid") or 0),
+                    timeout=float(body.get("timeout") or 300),
+                    model_type=(body.get("model_type") or "auto").strip().lower())
+                return self._json(r)
+
+            if path == "/api/scdm/process/fix":
+                body = self._body()
+                r = scdm_process_fix(
+                    step_ids=body.get("step_ids") or [],
+                    model=(body.get("model") or "").strip(),
+                    target_pid=int(body.get("target_pid") or 0),
+                    timeout=float(body.get("timeout") or 300),
+                    model_type=(body.get("model_type") or "auto").strip().lower())
+                return self._json(r)
+
+            if path == "/api/scdm/preview_mesh":
+                body = self._body()
+                r = scdm_preview_mesh(
+                    model=(body.get("model") or "").strip(),
+                    target_pid=int(body.get("target_pid") or 0),
+                    include_suppressed=bool(body.get("include_suppressed", True)),
+                    quality=(body.get("quality") or "high").strip().lower(),
+                    timeout=float(body.get("timeout") or 90),
+                    force=bool(body.get("force", False)))
+                if r.get("ok") and r.get("bin_bytes") is not None:
+                    return self._send(200, r["bin_bytes"], "application/octet-stream")
+                return self._json({"ok": False, "error": r.get("error") or "导出网格失败"})
+
+            if path == "/api/scdm/process/restore":
+                body = self._body()
+                r = scdm_process_restore(
+                    model=(body.get("model") or "").strip(),
+                    target_pid=int(body.get("target_pid") or 0))
+                return self._json(r)
+
+            if path == "/api/scdm/memory/rule":
+                import scdm_memory as _sm
+                body = self._body()
+                act = (body.get("action") or "add").strip()
+                if act == "delete":
+                    return self._json(_sm.delete_rule(APP_DIR, (body.get("id") or "").strip()))
+                return self._json(_sm.add_rule(
+                    APP_DIR,
+                    title=body.get("title") or "",
+                    content=body.get("content") or "",
+                    category=body.get("category") or "自定义工艺",
+                    source=body.get("source") or "user",
+                    model_type=(body.get("model_type") or "common").strip().lower()))
+
+            if path == "/api/scdm/memory/pref":
+                import scdm_memory as _sm
+                body = self._body()
+                return self._json(_sm.update_preference(
+                    APP_DIR, (body.get("key") or "").strip(), body.get("value")))
+
+            if path == "/api/scdm/ai/chat":
+                import scdm_memory as _sm
+                body = self._body()
+                sel_items = body.get("scdm_selection")
+                if sel_items is None and body.get("grab_selection", True):
+                    try:
+                        sr = scdm_live_cmd("get_selection", {}, timeout=4.0,
+                                           target_pid=int(body.get("target_pid") or 0))
+                        if sr and sr.get("ok"):
+                            sel_items = sr.get("items") or []
+                    except Exception:
+                        sel_items = []
+                r = _sm.ai_chat(
+                    APP_DIR,
+                    user_msg=body.get("message") or "",
+                    model_path=(body.get("model") or "").strip(),
+                    selected_issue=body.get("selected_issue"),
+                    scdm_selection=sel_items or [],
+                    diagnose_summary=body.get("diagnose_summary"),
+                    chat_history=body.get("history") or [],
+                    model_type=(body.get("model_type") or "auto").strip().lower())
+                r["scdm_selection"] = sel_items or []
+                return self._json(r)
+
+            if path == "/api/fluent/config":
+                import fluent_setup as _fs
+                body = self._body()
+                raw_cfg = body.get("config") if isinstance(body.get("config"), dict) else body
+                cfg = _fs.save_fluent_config(APP_DIR, raw_cfg)
+                prev = _fs.preview_fluent_files(ROOT, cfg)
+                return self._json({
+                    "ok": True,
+                    "config": cfg,
+                    "preview": prev,
+                    "metrics": prev.get("metrics") or {},
+                })
+
+            if path == "/api/fluent/bridge/install":
+                import fluent_setup as _fs
+                return self._json(_fs.install_fluent_autostart(APP_DIR))
+
+            if path == "/api/fluent/bridge/apply":
+                import fluent_setup as _fs
+                body = self._body()
+                raw_cfg = body.get("config") if isinstance(body.get("config"), dict) else None
+                act = (body.get("action") or "all").strip().lower()
+                raw_cmd = body.get("raw_cmd") or ""
+                res = _fs.apply_to_live_fluent(ROOT, APP_DIR, raw_cfg, action=act, raw_cmd=raw_cmd)
+                if isinstance(res.get("config"), dict):
+                    _prev = _fs.preview_fluent_files(ROOT, res["config"])
+                    res["preview"] = _prev
+                    res["metrics"] = _prev.get("metrics") or {}
+                res["bridge"] = _fs.fluent_bridge_status(APP_DIR)
+                return self._json(res)
+
+            if path == "/api/fluent/bridge/sync_zones":
+                import fluent_setup as _fs
+                st = _fs.fluent_bridge_status(APP_DIR)
+                if not st["alive"]:
+                    return self._json({"ok": False, "bridge_offline": True,
+                                       "error": "Fluent 桥接未在线，请先在 Fluent 控制台执行一次连接命令",
+                                       "connect_cmd": st["connect_cmd"]})
+                # 触发一次即时刷新并自动同步当前 Fluent 网格的真实区域与尺寸（体积 + 进出口等效水力直径）
+                _fs.send_fluent_commands(APP_DIR, [], timeout=15.0)
+                cfg = _fs.load_fluent_config(APP_DIR)
+                cfg, synced = _fs.sync_geometry_from_live_fluent(APP_DIR, cfg)
+                cfg = _fs.save_fluent_config(APP_DIR, cfg)
+                st = _fs.fluent_bridge_status(APP_DIR)
+                zones = st.get("zones") or []
+                prev = _fs.preview_fluent_files(ROOT, cfg)
+                return self._json({
+                    "ok": True,
+                    "synced": synced,
+                    "zones": zones,
+                    "config": cfg,
+                    "preview": prev,
+                    "metrics": prev.get("metrics") or {},
+                    "bridge": st,
+                })
+
+            if path == "/api/fluent/generate":
+                import fluent_setup as _fs
+                body = self._body()
+                raw_cfg = body.get("config") if isinstance(body.get("config"), dict) else None
+                cfg = _fs.save_fluent_config(APP_DIR, raw_cfg) if raw_cfg is not None else _fs.load_fluent_config(APP_DIR)
+                res = _fs.write_fluent_files(ROOT, cfg)
+                res["config"] = cfg
+                return self._json(res)
+
+            if path == "/api/fluent/sync_mech":
+                import fluent_setup as _fs
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "Mechanical 桥接代理未运行（可直接在左侧手动填写边界名）"})
+                cfg = _fs.load_fluent_config(APP_DIR)
+                st = call_bridge("status", timeout=30)
+                ns_r = call_bridge("list_named_selections", {}, timeout=30)
+                synced = []
+                if ns_r and ns_r.get("ok"):
+                    items = ns_r.get("items") or []
+                    walls = []
+                    for it in items:
+                        nm = (it.get("name") or "").strip()
+                        if not nm or nm.upper().startswith("ERR_DIAG_"):
+                            continue
+                        low = nm.lower()
+                        if low == "inlet" or ("inlet" in low and "wall" not in low):
+                            cfg["zones"]["inlet"]["name"] = nm
+                            synced.append("inlet=" + nm)
+                        elif low == "outlet" or ("outlet" in low and "wall" not in low):
+                            cfg["zones"]["outlet"]["name"] = nm
+                            synced.append("outlet=" + nm)
+                        elif it.get("entity_type") in ("Face", "Geometry"):
+                            walls.append(nm)
+                    if walls:
+                        cfg["zones"]["wall_zones"] = walls
+                        synced.append("walls=%d个" % len(walls))
+                try:
+                    bl = call_bridge("list_bodies", {}, timeout=30)
+                    bodies = [b for b in (bl.get("bodies") or []) if not b.get("suppressed")]
+                    if bodies:
+                        bname = (bodies[0].get("name") or "").split("\\")[-1].strip()
+                        if bname:
+                            cfg["zones"]["fluid_zone"] = bname
+                            synced.append("fluid_zone=" + bname)
+                except Exception:
+                    pass
+                cfg = _fs.save_fluent_config(APP_DIR, cfg)
+                prev = _fs.preview_fluent_files(ROOT, cfg)
+                return self._json({
+                    "ok": True,
+                    "synced": synced,
+                    "mesh_elements": int((st or {}).get("elements") or 0),
+                    "mesh_nodes": int((st or {}).get("nodes") or 0),
+                    "config": cfg,
+                    "preview": prev,
+                    "metrics": prev.get("metrics") or {},
+                })
+
+            if path == "/api/fluent/preset":
+                import fluent_setup as _fs
+                body = self._body()
+                act = (body.get("action") or "").strip().lower()
+                if act == "save":
+                    return self._json(_fs.save_user_preset(APP_DIR, body.get("name") or "", body.get("config") or {}))
+                if act == "delete":
+                    return self._json(_fs.delete_user_preset(APP_DIR, body.get("name") or ""))
+                if act == "reset":
+                    cfg = _fs.save_fluent_config(APP_DIR, _fs.default_config())
+                    prev = _fs.preview_fluent_files(ROOT, cfg)
+                    return self._json({"ok": True, "config": cfg, "preview": prev, "metrics": prev.get("metrics") or {}})
+                return self._json({"ok": False, "error": "未知操作: " + act}, 400)
+
+            if path == "/api/scdm/mesh_feedback":
+                import scdm_feedback as _fb
+                try:
+                    n_len = int(self.headers.get("Content-Length") or 0)
+                    raw_bytes = self.rfile.read(n_len) if n_len else b"{}"
+                    raw_txt = raw_bytes.decode("utf-8", "replace").strip()
+                    try:
+                        payload = json.loads(raw_txt) if raw_txt else {}
+                    except Exception:
+                        payload = {"markdown": raw_txt, "source": "raw_text"}
+                except Exception:
+                    payload = {}
+                return self._json(_fb.submit_feedback(APP_DIR, payload))
+
+            if path == "/api/scdm/mesh_feedback/action":
+                import scdm_feedback as _fb
+                body = self._body()
+                act = (body.get("action") or "").strip().lower()
+                fid = (body.get("id") or "").strip()
+                if act in ("mark_fixed", "fixed"):
+                    return self._json(_fb.update_feedback(APP_DIR, fid, "fixed", body.get("note") or ""))
+                if act in ("dismiss", "dismissed"):
+                    return self._json(_fb.update_feedback(APP_DIR, fid, "dismissed", body.get("note") or ""))
+                if act in ("reopen", "pending"):
+                    return self._json(_fb.update_feedback(APP_DIR, fid, "pending", ""))
+                if act == "delete":
+                    return self._json(_fb.delete_feedback(APP_DIR, fid))
+                if act == "clear":
+                    return self._json(_fb.clear_feedback(APP_DIR, only_resolved=bool(body.get("only_resolved", False))))
+                if act == "handoff":
+                    sel_items = []
+                    try:
+                        sr = scdm_live_cmd("get_selection", {}, timeout=4.0,
+                                           target_pid=int(body.get("target_pid") or 0))
+                        if sr and sr.get("ok"):
+                            sel_items = sr.get("items") or []
+                    except Exception:
+                        pass
+                    r = _fb.build_feedback_handoff(
+                        APP_DIR, fid,
+                        model_path=(body.get("model") or "").strip(),
+                        scdm_selection=sel_items)
+                    try:
+                        r["clipboard"] = bool(_set_clipboard(r.get("prompt_text") or ""))
+                    except Exception:
+                        r["clipboard"] = False
+                    return self._json(r)
+                if act == "auto_repair":
+                    mode = (body.get("repair_mode") or "heal_slivers").strip().lower()
+                    steps = ["tank_extract_fluid", "tank_named_selections"] if mode == "reextract_tank" else ["heal_slivers"]
+                    mt = "tank" if mode == "reextract_tank" else (body.get("model_type") or "auto")
+                    r = scdm_process_fix(
+                        step_ids=steps,
+                        model=(body.get("model") or "").strip(),
+                        target_pid=int(body.get("target_pid") or 0),
+                        timeout=float(body.get("timeout") or 240),
+                        model_type=mt)
+                    if r and r.get("ok") and fid:
+                        msgs = "；".join([fl.get("msg") or "" for fl in (r.get("fix_logs") or []) if fl.get("msg")])
+                        _fb.update_feedback(APP_DIR, fid, "fixed", msgs or "已在 SpaceClaim 自动修复并保存")
+                    return self._json(r)
+                return self._json({"ok": False, "error": "未知操作: " + act}, 400)
+
+            if path == "/api/scdm/ai/handoff":
+                import scdm_memory as _sm
+                body = self._body()
+                sel_items = body.get("scdm_selection")
+                if sel_items is None:
+                    try:
+                        sr = scdm_live_cmd("get_selection", {}, timeout=4.0,
+                                           target_pid=int(body.get("target_pid") or 0))
+                        if sr and sr.get("ok"):
+                            sel_items = sr.get("items") or []
+                    except Exception:
+                        sel_items = []
+                r = _sm.build_ai_handoff(
+                    APP_DIR,
+                    user_idea=body.get("idea") or "",
+                    model_path=(body.get("model") or "").strip(),
+                    selected_issue=body.get("selected_issue"),
+                    scdm_selection=sel_items or [],
+                    diagnose_summary=body.get("diagnose_summary"))
+                try:
+                    r["clipboard"] = bool(_set_clipboard(r.get("prompt_text") or ""))
+                except Exception:
+                    r["clipboard"] = False
+                r["scdm_selection"] = sel_items or []
+                return self._json(r)
+
+            if path == "/api/scdm/trim_column_tops":
+                body = self._body()
+                r = scdm_trim_column_tops(
+                    model=(body.get("model") or body.get("doc_path") or "").strip(),
+                    timeout=float(body.get("timeout") or 300))
+                return self._json(r)
+
+            if path == "/api/scdm/align_corner_columns":
+                body = self._body()
+                r = scdm_align_corner_columns(
+                    model=(body.get("model") or body.get("doc_path") or "").strip(),
+                    timeout=float(body.get("timeout") or 300))
+                return self._json(r)
+
+            if path == "/api/scdm/fix_top_plates":
+                body = self._body()
+                r = scdm_fix_top_plates(
+                    model=(body.get("model") or body.get("doc_path") or "").strip(),
+                    timeout=float(body.get("timeout") or 300),
+                    restore_from=(body.get("restore_from") or "").strip())
+                return self._json(r)
+
+            if path == "/api/scdm/cut_openings":
+                body = self._body()
+                r = scdm_cut_openings(
+                    model=(body.get("model") or "").strip(),
+                    timeout=float(body.get("timeout") or 300))
+                return self._json(r)
+
+            if path == "/api/scdm/merge_tanks":
+                body = self._body()
+                r = scdm_merge_tanks(
+                    model=(body.get("model") or "").strip(),
+                    timeout=float(body.get("timeout") or 300))
+                return self._json(r)
+
+            if path == "/api/scdm/merge_walls":
+                body = self._body()
+                r = scdm_merge_walls(
+                    model=(body.get("model") or "").strip(),
+                    timeout=float(body.get("timeout") or 300))
+                return self._json(r)
+
+            if path == "/api/scdm/suppress":
+                body = self._body()
+                r = scdm_suppress(
+                    model=(body.get("model") or "").strip(),
+                    dims_list=body.get("dims_list") or [],
+                    suppress=bool(body.get("suppress", True)),
+                    hide=bool(body.get("hide", True)),
+                    tol_mm=float(body.get("tol_mm") or 0.6),
+                    timeout=float(body.get("timeout") or 300))
+                return self._json(r)
+
+            if path == "/api/scdm/scan":
+                body = self._body()
+                r = scdm_scan(model=(body.get("model") or "").strip(),
+                              timeout=float(body.get("timeout") or 300))
+                return self._json(r)
 
             if path == "/api/scdm/batch":
                 body = self._body()
@@ -5512,13 +9894,88 @@ tr:hover td{background:#141a22}
                             out["verify_failed"] = []
                             out["retried"] = True
             
-                # 4) 自动保存（防崩溃丢结果）
+                # 4) 自动保存（防崩溃丢结果）并失效 3D 体名缓存
                 try:
                     cache_invalidate()
                 except Exception:
                     pass
+                try:
+                    _m3d = os.path.join(IPC_DIR, "mech_3d_latest.bin")
+                    if os.path.isfile(_m3d):
+                        os.remove(_m3d)
+                except Exception:
+                    pass
                 out["saved"] = safe_save("scan_apply")
                 return self._json(out)
+
+            if path == "/api/set_materials":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                body = self._body()
+                res = call_bridge("set_materials", body, timeout=120)
+                if res.get("ok"):
+                    try:
+                        cache_invalidate()
+                    except Exception:
+                        pass
+                return self._json(res)
+
+            if path == "/api/material_library/save":
+                body = self._body()
+                items = body.get("materials") if isinstance(body.get("materials"), list) else [body]
+                lib = upsert_material_library(items)
+                return self._json({"ok": True, "library": lib})
+
+            if path == "/api/material_library/delete":
+                body = self._body()
+                nm = str(body.get("name") or "").strip()
+                if not nm:
+                    return self._json({"ok": False, "error": "缺少材料名称"})
+                lib = delete_material_from_library(nm)
+                return self._json({"ok": True, "library": lib})
+
+            if path == "/api/material_library/import_from_mech":
+                if not bridge_alive():
+                    return self._json({"ok": False, "error": "桥接代理未运行"})
+                pr = call_bridge("read_wb_material_props", {}, timeout=30)
+                if not pr.get("ok"):
+                    return self._json({"ok": False, "error": pr.get("error") or "读取工程材料失败"})
+                raw_mats = [m for m in (pr.get("materials") or []) if m.get("name") and m["name"].lower() != "structural steel"]
+                lib = upsert_material_library(raw_mats) if raw_mats else load_material_library()
+                return self._json({"ok": True, "imported": [m["name"] for m in raw_mats], "library": lib})
+
+            if path == "/api/wb/add_materials":
+                body = self._body()
+                items = body.get("materials") if isinstance(body.get("materials"), list) else [body]
+                clean_items = [x for x in (_norm_mat_item(i) for i in items) if x]
+                if not clean_items:
+                    return self._json({"ok": False, "error": "请填写有效的材料名称"})
+                # 自动保存到本地持久化常用材料库，方便下次一键添加
+                save_flag = body.get("save_to_library", True)
+                lib = upsert_material_library(clean_items) if save_flag else load_material_library()
+                if not bridge_alive():
+                    return self._json({
+                        "ok": False,
+                        "saved_to_library": bool(save_flag),
+                        "library": lib,
+                        "error": "材料已保存到本地常用库，但当前 Mechanical 桥接未连接，无法写入 Workbench Engineering Data",
+                    })
+                # 透传 overwrite 标记
+                ov_map = {str(i.get("name") or "").strip().lower(): bool(i.get("overwrite", False)) for i in items if isinstance(i, dict)}
+                payload_mats = []
+                for it in clean_items:
+                    d = dict(it)
+                    d["overwrite"] = ov_map.get(it["name"].lower(), bool(body.get("overwrite", False)))
+                    payload_mats.append(d)
+                res = call_bridge("add_wb_materials", {"materials": payload_mats}, timeout=90)
+                if res.get("ok"):
+                    try:
+                        cache_invalidate()
+                    except Exception:
+                        pass
+                res["library"] = lib
+                res["saved_to_library"] = bool(save_flag)
+                return self._json(res)
 
             if path == "/api/op":
                 body = self._body()
@@ -5547,8 +10004,46 @@ tr:hover td{background:#141a22}
                     return self._json({"ok": False, "bridge_offline": True,
                                        "error": "桥接代理未运行（bridge_agent.py）"})
 
+                def _persist_apply_cfg(pl):
+                    try:
+                        cfg = load_config()
+                        if pl.get("settings"):
+                            st_cfg = dict(cfg.get("settings") or {})
+                            st_cfg.update(pl["settings"])
+                            cfg["settings"] = st_cfg
+                        if pl.get("sizes"):
+                            sz_cfg = dict(cfg.get("sizes") or {})
+                            sz_cfg.update(pl["sizes"])
+                            cfg["sizes"] = sz_cfg
+                        if pl.get("methods"):
+                            md_cfg = dict(cfg.get("methods") or {})
+                            md_cfg.update(pl["methods"])
+                            cfg["methods"] = md_cfg
+                        save_config(cfg)
+                    except Exception:
+                        pass
+
+                # apply：过滤无效的 <=0 数值全局参数，避免把 Mechanical 冲回 0 [m]
+                if op == "apply" and isinstance(payload, dict):
+                    _raw_st = payload.get("settings")
+                    if isinstance(_raw_st, dict):
+                        _clean_st = {}
+                        for _k, _v in _raw_st.items():
+                            if _k in ("ElementSize", "MinimumSize",
+                                      "DefeatureTolerance", "CurvatureNormalAngle"):
+                                try:
+                                    _fv = float(_v)
+                                    if _fv > 0:
+                                        _clean_st[_k] = _fv
+                                except Exception:
+                                    pass
+                            else:
+                                _clean_st[_k] = _v
+                        payload = dict(payload)
+                        payload["settings"] = _clean_st
+
                 def _run_op_sync():
-                    # apply：先把"类别->体"用 Geometry 分组翻译成 plan，再用可靠接口建控制项
+                    # apply：先把"类别->体"用 Geometry 分组（或单储罐识别结果）翻译成 plan，再用可靠接口建控制项
                     if op == "apply":
                         try:
                             _sz = (payload or {}).get("sizes") or {}
@@ -5559,6 +10054,18 @@ tr:hover td{background:#141a22}
                                 _byg = {}
                                 for _g in (_gg.get("groups") or []):
                                     _byg[_g.get("name")] = _g.get("bodies") or []
+                                # 单储罐模式下未建 Geometry 文件夹时，用单储罐几何识别结果映射类别->体
+                                _is_tank = (current_mode() == "tank")
+                                if _is_tank and any(
+                                        k not in _byg for k in (set(_sz.keys()) | set(_mtd.keys()))):
+                                    try:
+                                        _sg_t = scan_groups()
+                                        if _sg_t.get("ok"):
+                                            for _c, _blist in (_sg_t.get("groups") or {}).items():
+                                                if _c and _blist and not _byg.get(_c):
+                                                    _byg[_c] = list(_blist)
+                                    except Exception:
+                                        pass
                                 # 已有控制项的类别 -> 改原控制项；没有的 -> 才新建
                                 _existing = set()
                                 try:
@@ -5582,9 +10089,11 @@ tr:hover td{background:#141a22}
 
                                 _names = set(_sz.keys()) | set(_mtd.keys())
                                 _plan = []
+                                _plan_cats = set()
                                 for _n in _names:
-                                    if _n in _existing:
-                                        continue          # 已存在 -> 走 apply 修改
+                                    # 单储罐模式全部走 controls_from_plan（支持新建和更新尺寸+方法，不依赖集装箱识别）
+                                    if (not _is_tank) and (_n in _existing):
+                                        continue          # 集装箱模式已存在 -> 走 apply 修改
                                     _bs = _byg.get(_n) or []
                                     if not _bs:
                                         continue
@@ -5595,21 +10104,26 @@ tr:hover td{background:#141a22}
                                     if _div.get(_n):
                                         _item["divisions"] = _div.get(_n)
                                     _plan.append(_item)
+                                    _plan_cats.add(_n)
                                 if _plan:
                                     _cr = call_bridge("controls_from_plan",
                                                       {"plan": _plan}, timeout=3600)
                                     _payload2 = dict(payload or {})
                                     _payload2["sizes"] = dict((k, v) for k, v in _sz.items()
-                                                              if k in _existing)
+                                                              if k in _existing and k not in _plan_cats)
                                     _payload2["methods"] = dict((k, v) for k, v in _mtd.items()
-                                                                if k in _existing)
+                                                                if k in _existing and k not in _plan_cats)
                                     _res2 = call_bridge("apply", _payload2, timeout=600)
                                     _res2["plan_created"] = len(_cr.get("created") or [])
+                                    _res2["plan_detail"] = _cr.get("created") or []
+                                    _res2["plan_methods"] = _cr.get("methods") or []
                                     _res2.setdefault("settings", [])
                                     _res2.setdefault("errors", [])
                                     _res2["errors"].extend((_cr.get("errors") or [])[:5])
-                                    _res2["sizes"] = list(_sz.keys())
+                                    _res2["sizes"] = list(_plan_cats | set(_res2.get("sizes") or []))
                                     _res2["saved"] = safe_save("apply")
+                                    if _res2.get("ok"):
+                                        _persist_apply_cfg(payload or {})
                                     if _ran_on and isinstance(_res2, dict):
                                         _res2["ran_on"] = _ran_on
                                     try:
@@ -5630,8 +10144,9 @@ tr:hover td{background:#141a22}
 
                     res = call_bridge(op, payload)
 
-                    # 记住这次应用的动作（供经验库归因）
+                    # 记住这次应用的动作（供经验库归因 & 持久化配置）
                     if op == "apply" and res.get("ok"):
+                        _persist_apply_cfg(payload or {})
                         try:
                             favorite_bump_uses(payload.get("sizes") or {},
                                                payload.get("methods") or {})
@@ -5775,10 +10290,14 @@ tr:hover td{background:#141a22}
                     else:
                         status = call_bridge("status", timeout=30)
                 quality = body.get("quality") or ""
+                mode = current_mode()
+                tq = _evaluate_tank_quality(status) if mode == "tank" else None
                 sys.path.insert(0, APP_DIR)
                 import ai_engine
                 return self._json({"ok": True,
-                                   "analysis": ai_engine.analyze(status, quality, APP_DIR)})
+                                   "analysis": ai_engine.analyze(
+                                       status, quality, APP_DIR,
+                                       mode=mode, tank_quality=tq)})
 
             if path == "/api/params":
                 body = self._body()
@@ -5845,13 +10364,24 @@ tr:hover td{background:#141a22}
 def main():
     os.makedirs(IPC_DIR, exist_ok=True)
     os.makedirs(STATIC_DIR, exist_ok=True)
+    # 兼容 pythonw.exe 无控制台启动：将 None 的 stdout/stderr 重定向到日志，避免 traceback 写 None 崩溃
+    if sys.stdout is None or sys.stderr is None:
+        try:
+            _log_f = open(os.path.join(IPC_DIR, "server_boot.log"), "a", encoding="utf-8", buffering=1)
+            if sys.stdout is None:
+                sys.stdout = _log_f
+            if sys.stderr is None:
+                sys.stderr = _log_f
+        except Exception:
+            pass
     if not os.path.isfile(CFG_PATH):
         save_config(load_config())
 
-    # 后台监视器：记录网格失败体
+    # 后台监视器：记录网格失败体 & 自动检查更新 SpaceClaim 实时插件 DLL
     try:
         t = threading.Thread(target=monitor_loop, daemon=True)
         t.start()
+        threading.Thread(target=_ensure_scdm_addin_built, daemon=True).start()
     except Exception:
         pass
 

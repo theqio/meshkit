@@ -13,15 +13,27 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
        font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
-  header{display:flex;align-items:center;gap:14px;padding:12px 18px;
-         border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:9}
-  header h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.3px}
+  header{display:flex;align-items:center;gap:12px;padding:10px 18px;min-height:54px;
+         border-bottom:1px solid #27313f;background:#141b24;position:sticky;top:0;z-index:20;flex-wrap:wrap}
+  header h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.3px;color:#e6edf3;
+            white-space:nowrap;line-height:1.2;font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .mk-nav{display:inline-flex;align-items:center;gap:2px;background:#0b1017;
+          border:1px solid #27313f;border-radius:9px;padding:3px;flex-shrink:0}
+  .mk-nav a{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:6px;
+            font-size:13px;font-weight:500;line-height:1.2;color:#8b98a8;text-decoration:none;
+            white-space:nowrap;transition:background .15s,color .15s}
+  .mk-nav a:hover{color:#e6edf3;background:rgba(255,255,255,.05)}
+  .mk-nav a.active{background:#2f81f7;color:#fff;font-weight:600;box-shadow:0 1px 6px rgba(47,129,247,.35)}
+  .mk-nav .nav-step{display:inline-flex;align-items:center;justify-content:center;
+                    width:16px;height:16px;border-radius:50%;font-size:10.5px;font-weight:700;
+                    background:rgba(139,152,168,.18);color:inherit}
+  .mk-nav a.active .nav-step{background:rgba(255,255,255,.22);color:#fff}
   header .sub{color:var(--dim);font-size:12px}
   .dot{width:9px;height:9px;border-radius:50%;background:var(--err);display:inline-block}
   .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
   .spacer{flex:1}
-  main{display:grid;grid-template-columns:560px minmax(0,1fr) 340px;gap:14px;padding:14px;align-items:start}
-  @media (max-width:1280px){ main{grid-template-columns:1fr} }
+  main{display:grid;grid-template-columns:minmax(500px,46%) minmax(0,54%);gap:14px;padding:14px 18px 24px;max-width:1920px;margin:0 auto;align-items:start}
+  @media (max-width:1180px){ main{grid-template-columns:1fr} }
   .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
   .card h2{font-size:13px;margin:0 0 12px;color:var(--dim);font-weight:600;
            text-transform:uppercase;letter-spacing:.8px}
@@ -91,11 +103,45 @@
   details summary{cursor:pointer;color:var(--dim);font-size:12.5px;margin:8px 0}
   textarea{width:100%;height:180px;background:#0b0f14;border:1px solid var(--line);
            color:#b6c2cf;border-radius:8px;padding:9px;font:12px/1.5 Consolas,monospace;resize:vertical}
+  .mode-sw{display:inline-flex;background:#0f141c;border:1px solid var(--line);border-radius:7px;padding:2px;gap:2px}
+  .mode-sw button{background:transparent;border:none;color:var(--dim);font-size:12px;
+                  padding:3px 10px;border-radius:5px;cursor:pointer;transition:.15s;white-space:nowrap}
+  .mode-sw button.active{background:var(--acc);color:#fff;font-weight:600}
+  .mode-sw button.active.tank{background:#0ea5e9;color:#fff}
+  .kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:8px}
+  .kv-grid .row{margin-bottom:0}
+  .kv-grid input[type=number]{width:74px;padding:4px 6px}
+  .tab-bar{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px -4px 10px;padding:0 4px 8px;flex-wrap:wrap}
+  .tab-btn{background:transparent;border:1px solid transparent;color:var(--dim);padding:5px 10px;
+           border-radius:6px;cursor:pointer;font-size:12.5px;transition:.15s;white-space:nowrap}
+  .tab-btn:hover{color:var(--fg);background:var(--panel2)}
+  .tab-btn.active{background:var(--panel2);border-color:var(--line);color:#fff;font-weight:600}
+  .tab-pane{display:none}
+  .tab-pane.active{display:block}
+  #log{height:340px}
+  .finding.ok{border-left-color:var(--ok);background:#122118}
 </style>
+<link rel="stylesheet" href="/static/meshkit-theme.css?v=macos3">
+<script src="/static/mk-icons.js?v=3" defer></script>
+<script src="/static/ai-bridge.js?v=macos2" defer></script>
+<script src="/static/ai-float.js?v=4" defer></script>
 </head>
 <body>
 <header>
   <h1>MeshKit AI</h1>
+  <nav class="mk-nav" aria-label="模块切换">
+    <a href="/scdm"><span class="nav-step">1</span>模型体检</a>
+    <a href="/organize"><span class="nav-step">2</span>重命名分组</a>
+    <a href="/contacts"><span class="nav-step">3</span>接触关系</a>
+    <a href="/" class="active"><span class="nav-step">4</span>网格划分</a>
+    <a href="/solve"><span class="nav-step">5</span>求解监控</a>
+    <a href="/fluent"><span class="nav-step">6</span>Fluent 设置</a>
+    <a href="/report"><span class="nav-step">7</span>截图报告</a>
+  </nav>
+  <div class="mode-sw" id="modeSw" title="切换工作模式：集装箱与单储罐的识别规则、知识包、默认尺寸完全隔离">
+    <button id="btnModeContainer" class="active" onclick="switchMode('container')">集装箱</button>
+    <button id="btnModeTank" onclick="switchMode('tank')">单储罐</button>
+  </div>
   <span class="dot" id="dot"></span><span class="sub" id="bridgeText">检测中…</span>
   <select id="agentSel" title="选择要控制的 Mechanical 实例"
           style="background:var(--panel2);border:1px solid var(--line);
@@ -110,57 +156,116 @@
   <button class="btn danger" id="btnStop" hidden>■ 停止</button>
   <button class="btn" id="btnUnstick" hidden title="页面卡住时点这里解除"
           onclick="forceUnbusy()">解除卡住</button>
+  <button class="btn" id="btnRefreshGeom" style="border-color:#2b6cb0;color:#9fd2ff"
+          title="从源 CAD / SpaceClaim 刷新更新几何模型（Mechanical: Update Geometry from Source），刷新后自动保持 mm 单位并重载分组">更新模型</button>
   <button class="btn" id="btnRefresh">刷新状态</button>
   <button class="btn primary" id="btnAI">AI 分析</button>
   <button class="btn" id="btnSettings" title="设置（大模型密钥等）">设置</button>
-  <a class="btn" href="/scdm" title="SpaceClaim 模型体检（独立页面）">模型体检</a>
   <span id="appVer" class="muted" title="程序版本"
         style="font-size:11.5px;padding:2px 7px;border-radius:6px;
                background:var(--panel2);border:1px solid var(--line);
                white-space:nowrap;font-variant-numeric:tabular-nums">v—</span>
 </header>
 
-<div id="targetBar" style="display:flex;align-items:center;gap:10px;padding:6px 18px;
-     background:#1a2230;border-bottom:1px solid #27313f;font-size:12px"></div>
-
-<div id="flowBar" style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px;
-     border-bottom:1px solid var(--line);background:#121820;font-size:12px"></div>
+<div id="targetBar" style="display:flex;align-items:center;gap:10px;padding:5px 18px;
+     background:#141b25;border-bottom:1px solid #222c3a;font-size:11.5px"></div>
 
 <main>
+  <!-- 左列：全局参数 + 单储罐局部细化 + 分组尺寸与方法 -->
   <div class="col colL">
-<section class="card">
-    <h2>网格设置</h2>
-    <h2>全局扫描 <span class="muted" id="scanSum" style="font-weight:400;text-transform:none"></span></h2>
-    <div class="muted" style="margin-bottom:6px">
-      按几何 + 模型记忆给出建议分组（新模型没有控制项也能用）</div>
+  <section class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
+      <h2 style="margin:0">全局网格参数 <span class="badge warn" id="settingsDirtyTag" hidden style="margin-left:4px;font-size:10.5px;text-transform:none">未应用</span></h2>
+      <button class="btn" style="padding:2px 8px;font-size:11px"
+              title="从 Mechanical 读取当前全局参数覆盖输入框"
+              onclick="syncSettingsFromMech()">读自Mechanical</button>
+    </div>
+    <div class="kv-grid">
+      <div class="row"><label>全局尺寸 (mm)</label><input type="number" id="sElementSize" step="0.5" min="1" max="200"></div>
+      <div class="row"><label>最小尺寸 (mm)</label><input type="number" id="sMinimumSize" step="0.5" min="0.1" max="100"></div>
+      <div class="row"><label>去特征 (mm)</label><input type="number" id="sDefeatureTolerance" step="0.1" min="0.01" max="10"></div>
+      <div class="row"><label>曲率角 (°)</label><input type="number" id="sCurvatureNormalAngle" step="1" min="5" max="60"></div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+      <label class="muted" style="display:flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer">
+        <input type="checkbox" id="sCaptureProximity" style="width:15px;height:15px;margin:0">邻近捕捉
+      </label>
+      <div style="display:flex;gap:5px;align-items:center">
+        <span class="muted" style="font-size:12px;white-space:nowrap">整体倍数</span>
+        <input type="number" id="globalScale" value="1.2" step="0.05" min="0.3" max="3"
+               style="width:58px;padding:3px 5px">
+        <button class="btn" id="btnScale" style="padding:3px 8px;font-size:12px"
+                title="把表格里所有类别的尺寸乘以该倍数">×全部</button>
+      </div>
+    </div>
+    <div class="muted" id="yellowHint" style="margin:4px 0 8px;font-size:12px"></div>
     <div style="display:flex;gap:6px;margin-bottom:8px">
-      <button class="btn primary" style="flex:1" id="btnScan">① 扫描模型</button>
-      <button class="btn" style="flex:1" id="btnScanApply"
-              title="在 Geometry 树里：重命名体 + 建分组文件夹（不动 Mesh；已存在的分组会跳过）">② Geometry 重命名+分组</button>
-      <button class="btn" style="flex:0 0 auto" id="btnUngroup"
-              title="解散 Geometry 里的所有分组文件夹，体保留（不删体）">③ 取消全部分组</button>
+      <button class="btn primary" id="btnApply" style="flex:1">应用设置与尺寸</button>
+      <button class="btn" id="btnDedupeCtl" style="padding:8px 10px;font-size:12px"
+              title="删掉重复的尺寸/方法控制项，每类只保留一个">去重</button>
+      <button class="btn danger" id="btnClearAll" style="padding:8px 10px;font-size:12px"
+              title="清空模型里所有网格控制项与设置（保留 Geometry 分组）">清空</button>
     </div>
-    <div id="scanList" style="max-height:240px;overflow:auto;font-size:12px"></div>
 
-    <h2 style="margin-top:16px">尺寸与类别</h2>
-    <div class="row"><label>全局单元尺寸 (mm)</label><input type="number" id="sElementSize" step="0.5" min="1" max="200"></div>
-    <div class="row"><label>最小尺寸 (mm)</label><input type="number" id="sMinimumSize" step="0.5" min="0.1" max="100"></div>
-    <div class="row"><label>去特征尺寸 (mm)</label><input type="number" id="sDefeatureTolerance" step="0.1" min="0.01" max="10"></div>
-    <div class="row"><label>曲率法向角 (°)</label><input type="number" id="sCurvatureNormalAngle" step="1" min="5" max="60"></div>
-    <div class="row"><label>邻近捕捉</label>
-      <input type="checkbox" id="sCaptureProximity" style="width:18px;height:18px"></div>
-    <div class="muted" id="yellowHint" style="margin:6px 0 10px"></div>
-    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
-      <span class="muted" style="font-size:12px;white-space:nowrap">整体倍数</span>
-      <input type="number" id="globalScale" value="1.2" step="0.05" min="0.3" max="3"
-             style="width:64px;flex:0 0 auto">
-      <button class="btn" id="btnScale" style="flex:1;padding:5px 8px"
-              title="把表格里所有类别的尺寸乘以该倍数">应用到全部类别</button>
+    <div id="tankNsBox" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+        <h2 style="margin:0">SpaceClaim 分组部位细化 <span class="muted" id="nsSum" style="font-weight:400;text-transform:none"></span></h2>
+        <div style="display:flex;gap:5px">
+          <button class="btn" style="padding:3px 8px;font-size:11.5px;border-color:#2b6cb0;color:#9fd2ff"
+                  onclick="toggleYplusCalc()" title="根据 y+ = u_τ·y / ν（标准 k-ε y+>30 / k-ω SST y+≈1）估算第一层网格厚度">y⁺ 首层估算</button>
+          <button class="btn" style="padding:3px 8px;font-size:11.5px" onclick="loadNamedSelections()">刷新分组</button>
+          <button class="btn primary" style="padding:3px 9px;font-size:11.5px" onclick="applyAllNs()">应用全部细化</button>
+        </div>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:6px">
+        自动读取 SpaceClaim 分组（Named Selection 作用域），边界层默认采用 <b>First Layer Thickness（首层厚度）</b>：填层数 ≥2 即可设首层厚度（mm）与增长率。</div>
+      <div id="yplusBox" hidden style="margin-bottom:8px;padding:8px 10px;background:#131b26;border:1px solid #24364d;border-radius:6px;font-size:11.5px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <b style="color:#9fd2ff">第一层厚度估算（y⁺ = u<sub>τ</sub>·y / ν）</b>
+          <span class="muted" style="font-size:11px">标准 k-ε 要求 y⁺ &gt; 30 ｜ k-ω SST 要求 y⁺ ≈ 1</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:end">
+          <label style="display:flex;flex-direction:column;gap:2px">
+            <span class="muted">湍流模型</span>
+            <select id="ypModel" onchange="onYpPreset()" style="background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:5px;padding:3px 4px;font-size:11.5px">
+              <option value="35" selected>标准 k-ε (y⁺=35)</option>
+              <option value="1">k-ω SST (y⁺=1)</option>
+              <option value="custom">自定义 y⁺</option>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:2px">
+            <span class="muted">目标 y⁺</span>
+            <input type="number" id="ypTarget" value="35" step="1" min="0.5" max="300" oninput="calcYplus()" style="width:100%;padding:3px 5px">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:2px">
+            <span class="muted">流体介质</span>
+            <select id="ypFluid" onchange="onYpFluid()" style="background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:5px;padding:3px 4px;font-size:11.5px">
+              <option value="3.5e-6" selected>钒电解液 (~30°C)</option>
+              <option value="8.9e-7">水 (25°C)</option>
+              <option value="1.56e-5">空气 (25°C)</option>
+              <option value="custom">自定义 ν</option>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:2px">
+            <span class="muted">运动粘度 ν (m²/s)</span>
+            <input type="text" id="ypNu" value="3.5e-6" oninput="calcYplus()" style="width:100%;padding:3px 5px">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:2px">
+            <span class="muted">特征流速 U (m/s)</span>
+            <input type="number" id="ypU" value="0.5" step="0.1" min="0.001" oninput="calcYplus()" style="width:100%;padding:3px 5px">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:2px">
+            <span class="muted">特征长度 L (m)</span>
+            <input type="number" id="ypL" value="2.0" step="0.1" min="0.001" oninput="calcYplus()" style="width:100%;padding:3px 5px">
+          </label>
+          <div style="grid-column:span 2;display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span id="ypOut" style="color:#8ff0b8;line-height:1.35"></span>
+            <button class="btn primary" style="padding:3px 8px;font-size:11px;white-space:nowrap" onclick="fillYplusToNs()">填入边界层</button>
+          </div>
+        </div>
+      </div>
+      <div id="nsTable" style="max-height:360px;overflow:auto"></div>
     </div>
-    <button class="btn primary wide" id="btnApply" style="margin-bottom:8px">应用设置与尺寸</button>
-    <button class="btn" id="btnDedupeCtl" style="margin-bottom:8px"
-            title="删掉重复的尺寸/方法控制项，每类只保留一个">清理重复控制项</button>
-    <button class="btn wide" id="btnClearAll" style="margin-bottom:8px;background:#3b1d1d;border-color:#5b2a2a;color:#ffb4b4" title="清空模型里所有网格控制项与设置（保留 Geometry 分组）">一键清理全部配置</button>
 
     <h2 style="margin-top:18px">类别（自动读取模型）</h2>
     <div class="muted" id="catHint" style="margin-bottom:4px">点「刷新类别」从当前模型读取部件名称</div>
@@ -176,144 +281,158 @@
       <button class="btn" id="btnSaveCfg">存为默认</button>
     </div>
 
-    <!-- 以下从左侧移入 -->
-    </section>
+    <!-- 右列：网格状态、核心操作、质量验收与诊断工作区 -->
   </div>
   <div class="col colC">
-<!-- 左列：设置 -->
-  
-
-  <!-- 右列：AI -->
-  
-
-  <!-- 中列：状态 + 操作 + 日志 -->
   <section>
     <div class="card" style="margin-bottom:14px">
-      <h2>模型状态</h2>
+      <h2>网格状态与生成</h2>
       <div class="stats">
         <div class="stat"><div class="k">单元</div><div class="v" id="vElements">—</div></div>
         <div class="stat" id="cardNodes"><div class="k">节点</div><div class="v" id="vNodes">—</div></div>
         <div class="stat" id="cardBodies"><div class="k">体（失败）</div><div class="v" id="vBodies">—</div></div>
         <div class="stat"><div class="k">网格状态</div><div class="v" id="vMeshState" style="font-size:15px">—</div></div>
       </div>
-      <div class="row"><label>单位系统</label><span id="vUnits" class="muted">—</span></div>
-      <div class="row"><label>控制项</label><span id="vControls" class="muted">—</span></div>
+      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px">
+        <span><span class="muted">单位系统：</span><span id="vUnits">—</span>
+          <button class="btn" id="btnSetUnits" hidden onclick="setUnitsMm()"
+                  style="margin-left:4px;padding:1px 7px;font-size:11px;border-color:#6b4f1d;color:#ffd48a;background:#3a2a10"
+                  title="一键把 Mechanical 项目单位切换为 mm/kg/N">切 mm</button>
+        </span>
+        <span><span class="muted">控制项：</span><span id="vControls">—</span></span>
+      </div>
 
-      <h2 style="margin-top:16px">操作</h2>
-      <div class="grid2">
-        <div style="display:flex;gap:6px;align-items:center">
-          <button class="btn" id="btnMesh" style="flex:1">生成网格</button>
-          <label class="muted" style="display:flex;align-items:center;gap:4px;
-                 font-size:11px;white-space:nowrap" title="勾选后先清空现有网格再重划；默认直接在原有网格上重划">
-            <input type="checkbox" id="chkClearMesh" style="margin:0">重划前清空
-          </label>
-        </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn primary" id="btnMesh" style="min-width:130px">▶ 生成网格</button>
+        <label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;cursor:pointer"
+               title="勾选后先清空现有网格再重划；默认直接在原有网格上重划">
+          <input type="checkbox" id="chkClearMesh" style="margin:0">重划前清空
+        </label>
         <button class="btn danger" id="btnFix">自动修复失败体</button>
         <button class="btn" id="btnQuality">质量报告</button>
         <button class="btn" id="btnHoleQuality"
                 title="只对打了「圆孔」标签的类别做质量分析（范围小、全自动）">圆孔质量</button>
-        <button class="btn" id="btnFailList">失败体清单</button>
       </div>
     </div>
 
-    <div class="card" style="margin-top:14px">
-      <h2>失败体 <span class="muted" id="failCount" style="font-weight:400;text-transform:none"></span></h2>
-      <div class="muted" style="font-size:12px;margin-bottom:6px">
-        黄色/粉色区的体。每个体可单独设「修复尺寸」（生成 SIZE_FIX 控制项），设完点右侧「生成网格」重划</div>
-      <div style="display:flex;gap:6px;margin-bottom:8px">
-        <button class="btn primary" style="flex:1" onclick="applyAllFailed(false)">
-          一键应用全部</button>
-        <button class="btn" style="flex:1" onclick="applyAllFailed(true)">
-          应用并重划</button>
+    <div class="card" id="tankQualCard" hidden style="border-color:#1e3a5f;margin-bottom:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px">
+          <h2 style="margin:0;font-size:14.5px">流体域网格质量验收</h2>
+          <span class="badge" id="tankQualBadge">待验收</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <label class="muted" style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap"
+                 title="勾选后，单储罐生成网格完成时自动评估三项质量指标">
+            <input type="checkbox" id="chkAutoTankQual" style="margin:0">生成后自动验收
+          </label>
+          <button class="btn primary" id="btnTankQual" style="padding:4px 11px;font-size:12px"
+                  onclick="runTankQuality(false)">一键验收</button>
+          <button class="btn" style="padding:4px 8px;font-size:12px"
+                  title="忽略缓存重新从 Mechanical 计算三项指标"
+                  onclick="runTankQuality(true)">重测</button>
+        </div>
       </div>
-      <div id="failList" style="max-height:260px;overflow:auto"></div>
-    </div>
-
-    <div class="card" style="margin-top:14px">
-      <h2>单元数排行 <span class="muted" id="cntSum" style="font-weight:400;text-transform:none"></span></h2>
-      <div class="muted" style="font-size:12px;margin-bottom:6px">
-        按每个体的单元数从大到小；占大头的通常是薄壁/细长件，优先改扫掠或放宽尺寸</div>
-      <div style="display:flex;gap:6px;margin-bottom:8px">
-        <button class="btn primary" style="flex:1" onclick="loadCounts()">刷新排行</button>
+      <div class="muted" id="tankQualSum" style="font-size:12px;margin-bottom:6px">
+        验收标准：网格倾斜率 &lt; 0.97 ｜ 正交性 &gt; 0.01 ｜ 长宽比 &lt; 100
       </div>
-      <div id="cntList" style="max-height:260px;overflow:auto"></div>
-    </div>
-
-    <div class="card" style="margin-top:14px">
-      <h2>错误记录 <span class="muted" id="errCount" style="font-weight:400;text-transform:none"></span></h2>
-      <div class="muted" style="font-size:12px;margin-bottom:6px">
-        网格真正失败（Solved 状态下的非 Meshed 体）会自动记到这里，保存在
-        <code>reports/错误记录_日期.md</code></div>
-      <div id="errList" style="max-height:170px;overflow:auto;font-size:12.5px"></div>
+      <div id="tankQualTable"></div>
+      <div id="tankQualAdvice" hidden style="margin-top:8px;padding:8px 10px;border-radius:6px;
+           background:#2b1919;border:1px solid #6b2626;color:#ffd0d0;font-size:12px;line-height:1.55"></div>
     </div>
 
     <div class="card">
-      <h2>日志</h2>
-      <div id="log">就绪。</div>
+      <div class="tab-bar" id="midTabs">
+        <button class="tab-btn active" data-tab="fail" onclick="switchMidTab('fail')">失败体修复 <span class="muted" id="failCount"></span></button>
+        <button class="tab-btn" data-tab="ai" onclick="switchMidTab('ai')">AI 诊断</button>
+        <button class="tab-btn" data-tab="cnt" onclick="switchMidTab('cnt')">单元排行 <span class="muted" id="cntSum"></span></button>
+        <button class="tab-btn" data-tab="rep" onclick="switchMidTab('rep')">质量报告</button>
+        <button class="tab-btn" data-tab="log" onclick="switchMidTab('log')">执行日志</button>
+        <button class="tab-btn" data-tab="err" onclick="switchMidTab('err')">错误记录 <span class="muted" id="errCount"></span></button>
+        <button class="tab-btn" data-tab="kb" onclick="switchMidTab('kb')">知识包与经验 <span class="muted" id="expSum"></span></button>
+      </div>
+
+      <div class="tab-pane active" id="pane_fail">
+        <div class="muted" style="font-size:12px;margin-bottom:6px">
+          可按体单独设「修复尺寸 / 去特征 / 方法」，设完点上方「生成网格」或下方「应用并重划」</div>
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+          <button class="btn primary" style="flex:1" onclick="applyAllFailed(false)">一键应用全部</button>
+          <button class="btn" style="flex:1" onclick="applyAllFailed(true)">应用并重划</button>
+          <button class="btn" id="btnFailList" style="flex:0 0 auto">刷新失败体</button>
+          <button class="btn" style="flex:0 0 auto;border-color:#2b6cb0;color:#9fd2ff" onclick="analyzeMeshRun()"
+                  title="深度定位几何重合面、异常密分面与细条面并生成修改意见">深度分析原因</button>
+        </div>
+        <div id="failList" style="max-height:460px;overflow:auto"></div>
+      </div>
+
+      <div class="tab-pane" id="pane_ai">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <span class="muted" style="font-size:12px">深度取证 Mechanical 报错、异常密分面、零间隙重合面与细条面，并支持一键推送给 SpaceClaim 改模</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn primary" id="btnMeshAnalyze" style="padding:4px 11px;font-size:12px">深度分析报错</button>
+            <button class="btn" style="padding:4px 10px;font-size:12px" onclick="aiAnalyze()">AI 综合评估</button>
+          </div>
+        </div>
+        <div class="summary" id="summary">点「深度分析报错」定位具体问题面与修改意见，或点「AI 综合评估」检查整体网格。</div>
+        <div id="findings"></div>
+        <div id="llmBox" hidden>
+          <h2 style="margin-top:14px">大模型分析</h2>
+          <div class="llm" id="llmText"></div>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="pane_cnt">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <span class="muted" style="font-size:12px">按单元数从大到小；占大头的可优先改扫掠或放宽尺寸</span>
+          <button class="btn primary" style="padding:4px 10px;font-size:12px" onclick="loadCounts()">刷新排行</button>
+        </div>
+        <div id="cntList" style="max-height:460px;overflow:auto"></div>
+      </div>
+
+      <div class="tab-pane" id="pane_rep">
+        <div id="reportCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <span class="muted" style="font-size:12px">质量报告文本（完整图表请点上方「质量报告」在新窗口打开）</span>
+            <button class="btn" style="padding:3px 9px;font-size:12px" onclick="qualityReport()">生成文本报告</button>
+          </div>
+          <textarea id="reportText" readonly style="height:360px" placeholder="点「生成文本报告」读取质量摘要…"></textarea>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="pane_log">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
+          <button class="btn" style="padding:2px 8px;font-size:11.5px" onclick="$('log').textContent='已清空。'">清空日志</button>
+        </div>
+        <div id="log">就绪。</div>
+      </div>
+
+      <div class="tab-pane" id="pane_err">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+          <div class="muted" style="font-size:12px">
+            网格真正失败（Solved 状态下的非 Meshed 体）会自动记到这里，保存在 <code>reports/错误记录_日期.md</code></div>
+          <button class="btn primary" style="padding:3px 9px;font-size:11.5px;white-space:nowrap"
+                  onclick="analyzeMeshRun()">深度分析报错</button>
+        </div>
+        <div id="errList" style="max-height:400px;overflow:auto;font-size:12.5px"></div>
+      </div>
+
+      <div class="tab-pane" id="pane_kb">
+        <h2 style="margin:0 0 6px">知识包（可多选，按模式隔离）</h2>
+        <div class="muted" id="kbDesc" style="margin-bottom:6px;font-size:12px">
+          把当前模式模型的分组几何特征存下来；勾选后，同类新模型会自动合并这些特征提高识别率，并自动套用尺寸/方法。</div>
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+          <input type="text" id="kbName" placeholder="知识包名称（如：1000c4 / 2000c4）" style="flex:1;min-width:0">
+          <button class="btn primary" id="btnKbCapture" style="padding:6px 12px"
+                  title="把当前模型的识别分组 + 几何尺寸 + 尺寸/方法存成知识包">存为知识包</button>
+        </div>
+        <div id="kbList" style="max-height:220px;overflow:auto;font-size:12px;margin-bottom:14px"></div>
+
+        <h2 style="margin:0 0 6px">经验库</h2>
+        <div class="muted" style="margin-bottom:6px;font-size:12px">每次网格化自动记录「问题→动作→效果」，同类几何给建议</div>
+        <div id="expList" style="max-height:220px;overflow:auto;font-size:12px"></div>
+      </div>
     </div>
 
-    <div class="card" style="margin-top:14px" id="reportCard" hidden>
-      <h2>质量报告</h2>
-      <textarea id="reportText" readonly></textarea>
-    </div>
-
-  </section>
-  </div>
-  <div class="col colR">
-<section class="card">
-    <h2>AI 诊断
-      <button class="btn" id="btnMeshAnalyze" style="float:right;padding:2px 9px;font-size:11.5px"
-              title="重新扫描 Mechanical 消息并给出建议">分析网格消息</button>
-    </h2>
-    <div class="summary" id="summary">点「AI 分析」获取诊断。</div>
-    <div id="findings"></div>
-    <div id="llmBox" hidden>
-      <h2 style="margin-top:14px">大模型分析</h2>
-      <div class="llm" id="llmText"></div>
-    </div>
-  <h2 style="margin-top:18px">知识包（可多选，自动参与识别）</h2>
-    <div class="muted" style="margin-bottom:6px;font-size:12px">
-      把每个集装箱模型的分组几何特征存下来；勾选后，新模型会自动合并这些特征来提高识别率，
-      并自动套用其中的尺寸/方法（不用再点应用）。</div>
-    <div style="display:flex;gap:6px;margin-bottom:8px">
-      <input type="text" id="kbName" placeholder="知识包名称（如：1000c4 / 2000c4）"
-             style="flex:1;min-width:0">
-      <button class="btn primary" id="btnKbCapture" style="padding:6px 12px"
-              title="把当前模型的识别分组 + 几何尺寸 + 尺寸/方法存成知识包">存为知识包</button>
-    </div>
-    <div id="kbList" style="max-height:220px;overflow:auto;font-size:12px"></div>
-
-    <div style="display:none">
-<h2 style="margin-top:18px">常用配置</h2>
-    <div class="muted" id="favHint" style="margin-bottom:6px">手动保存当前尺寸+方法为一套配置</div>
-    <div style="display:flex;gap:6px;margin-bottom:8px">
-      <input type="text" id="favName" placeholder="配置名称（如：标准粗网格）"
-             style="flex:1;min-width:0">
-      <button class="btn primary" id="btnFavSave" style="padding:6px 12px">保存</button>
-    </div>
-    <div id="favList"></div>
-
-    <div style="display:none">
-</div>
-<h2 style="margin-top:18px">模型记忆</h2>
-    <div class="muted" style="margin-bottom:6px">存下当前模型的分类方案；换相近模型时按几何特征自动识别</div>
-    <div style="display:flex;gap:6px;margin-bottom:8px">
-      <input type="text" id="memName" placeholder="记忆名称（如：集装箱-标准）"
-             style="flex:1;min-width:0">
-      <button class="btn primary" id="btnMemSave" style="padding:6px 12px">存入</button>
-    </div>
-    <button class="btn wide" id="btnMemCapture" style="margin-bottom:8px">
-      读取我当前的划分并保存</button>
-    <div id="memList"></div>
-
-    </div>
-<h2 style="margin-top:18px">经验库 <span class="muted" id="expSum"
-         style="font-weight:400;text-transform:none"></span></h2>
-    <div class="muted" style="margin-bottom:6px">每次网格化自动记录"问题→动作→效果"，同类几何给建议</div>
-    <div id="expList" style="max-height:190px;overflow:auto;font-size:12px"></div>
-
-
-    
   </section>
   </div>
 </main>
@@ -468,6 +587,7 @@ function startProgressPoll(){
     try{
       const p = await api('/api/progress');
       const opName = {mesh:'生成网格', fix_failed:'修复失败体', apply:'应用设置',
+                      refresh_geometry:'更新模型',
                       quality:'质量报告', scan_categories:'扫描类别',
                       get_params:'读取参数'}[p.op] || p.op || '';
       let txt = opName ? `${opName}：${p.step||''}` : '';
@@ -551,30 +671,577 @@ function renderVersionBadge(){
   const outdated = !!(agV && expV && agV !== expV);
   if(outdated){
     const shortAg = agV.includes('.') ? ('.' + agV.split('.').pop()) : agV;
-    el.textContent = `v${appV} (代理 ${shortAg} 需重载)`;
+    el.textContent = `v${appV} (代理 ${shortAg} · 点此热重载)`;
     el.style.color = '#ffd48a';
     el.style.borderColor = '#6b4f1d';
     el.style.background = '#3a2a10';
-    el.title = `服务/最新代理：${expV}｜当前 Mechanical 代理：${agV}（请在 Mechanical 按 Ctrl+F5 重载）`;
+    el.style.cursor = 'pointer';
+    el.onclick = reloadAgent;
+    el.title = `服务/最新代理：${expV}｜当前 Mechanical 代理：${agV}（点击原地热重载，无需重启 Mechanical）`;
   }else{
     el.textContent = 'v' + (appV || agV);
     el.style.color = agV ? '#7ee2a8' : 'var(--dim)';
     el.style.borderColor = agV ? '#1f6f4a' : 'var(--line)';
     el.style.background = 'var(--panel2)';
+    el.style.cursor = 'default';
+    el.onclick = null;
     el.title = agV
-      ? `服务版本：${appV || '—'}｜代理版本：${agV}（已是最新）`
+      ? `服务版本：${appV || '—'}｜代理版本：${agV}（已是最新，后续修改会自动热重载）`
       : `服务版本：${appV}（未连接 Mechanical 代理）`;
   }
 }
 
+async function reloadAgent(){
+  if(BUSY){ toast('正在忙，稍后再试'); return; }
+  toast('正在热重载 Mechanical 代理…');
+  try{
+    const r = await api('/api/reload_agent', {method:'POST', body:'{}', _timeoutMs: 25000});
+    if(r && r.ok){
+      _CUR_AGENT_VER = r.version || _EXP_AGENT_VER;
+      renderVersionBadge();
+      log(`Mechanical 代理已原地热重载至 ${r.version || '最新版'}（无需重启）`);
+      toast(`已热重载至 ${r.version || '最新版'}`);
+      await refresh(true);
+      loadAgents();
+    }else{
+      const err = (r && r.error) || '旧版代理不支持远程重载';
+      log('远程热重载提示：' + err + '（在 Mechanical 顶部点 MeshKit → Reconnect 升级一次后，以后都会自动热重载）');
+      toast('请在 Mechanical 点一次 Reconnect，升级后即永久自动热重载');
+    }
+  }catch(e){
+    log('热重载异常：' + e);
+  }
+}
+
+/* ---------------- 右栏 Tab 切换 ---------------- */
+let _COUNTS_LOADED = false;
+function switchMidTab(key){
+  document.querySelectorAll('#midTabs .tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === key);
+  });
+  ['fail','ai','cnt','rep','log','err','kb'].forEach(k => {
+    const p = $('pane_' + k);
+    if(p) p.classList.toggle('active', k === key);
+  });
+  if(key === 'cnt' && !_COUNTS_LOADED){
+    _COUNTS_LOADED = true;
+    loadCounts();
+  }
+}
+
+/* ---------------- 模式隔离（集装箱 / 单储罐） & 单位一键切 mm ---------------- */
+let APP_MODE = 'container';
+
+function applyModeUI(mode){
+  APP_MODE = (mode === 'tank') ? 'tank' : 'container';
+  const isTank = APP_MODE === 'tank';
+  const bc = $('btnModeContainer'), bt = $('btnModeTank');
+  if(bc) bc.className = isTank ? '' : 'active';
+  if(bt) bt.className = isTank ? 'active tank' : '';
+  // 单储罐模式下隐藏集装箱专用的 23 类重命名/取消分组/圆孔质量按钮，显示 SpaceClaim 分组部位细化与流体域质量验收卡片
+  const bsa = $('btnScanApply'), bug = $('btnUngroup'), tns = $('tankNsBox');
+  const tqc = $('tankQualCard'), bhq = $('btnHoleQuality');
+  if(bsa) bsa.hidden = isTank;
+  if(bug) bug.hidden = isTank;
+  if(tns) tns.hidden = !isTank;
+  if(tqc) tqc.hidden = !isTank;
+  if(bhq) bhq.hidden = isTank;
+  const sd = $('scanDesc');
+  if(sd) sd.textContent = isTank
+    ? '单储罐模式（纯几何识别流体域/主体/接管/支座，与集装箱规则与知识包完全隔离）'
+    : '集装箱模式（按几何识别部位分组，新模型没有控制项也能用）';
+  const kbn = $('kbName');
+  if(kbn) kbn.placeholder = isTank ? '单储罐知识包名（如：7504单储罐）' : '知识包名称（如：1000c4 / 2000c4）';
+  const kbd = $('kbDesc');
+  if(kbd) kbd.textContent = isTank
+    ? '单储罐独立知识包（presets_kb_tank.json），与集装箱知识包完全隔离。'
+    : '集装箱独立知识包（presets_kb.json），勾选后新模型自动合并特征与尺寸/方法。';
+  renderFlow();
+  if(isTank){
+    loadTankQuality();
+    if($('dot') && $('dot').className.indexOf('on') >= 0){
+      loadNamedSelections();
+    }
+  }
+}
+
+/* ---------------- 单储罐：SpaceClaim 分组部位细化（Named Selections） ---------------- */
+let NS_ITEMS = [];
+let _nsBusy = false;
+
+async function loadNamedSelections(){
+  const box = $('nsTable');
+  if(!box || _nsBusy) return;
+  _nsBusy = true;
+  box.innerHTML = '<div class="muted">正在读取 Mechanical 中的 SpaceClaim 分组（Named Selections）…</div>';
+  try{
+    const r = await api('/api/named_selections', {_timeoutMs: 30000});
+    if(!r || !r.ok){
+      const err = (r && r.error) || '读取失败';
+      const hint = err.includes('未知命令') ? '（请在 Mechanical 点击工具栏「重载桥接」升级到 .15）' : '';
+      box.innerHTML = `<div class="muted" style="color:#ffb4b4">${err}${hint}</div>`;
+      return;
+    }
+    NS_ITEMS = r.items || [];
+    const sum = $('nsSum');
+    if(sum) sum.textContent = NS_ITEMS.length ? `（共 ${NS_ITEMS.length} 组）` : '（未检测到分组）';
+    if(!NS_ITEMS.length){
+      box.innerHTML = '<div class="muted">当前模型未导入 Named Selections（在 SpaceClaim 的 Groups 面板创建的分组会自动出现在这里）。</div>';
+      return;
+    }
+    const kindLabel = {Face:'面', Edge:'边', Body:'体', Vertex:'点', Geometry:'几何'};
+    const rows = NS_ITEMS.map((it, i) => {
+      const hasCtrl = (it.size_mm !== null && it.size_mm !== undefined) || (it.inflation_layers >= 2);
+      const dotColor = hasCtrl ? '#22c55e' : '#6b7280';
+      const dotTitle = hasCtrl ? '已建立 Mesh 局部细化控制项' : '未设局部细化（跟随全局）';
+      const szVal = (it.size_mm !== null && it.size_mm !== undefined) ? it.size_mm
+                  : (it.saved_size_mm !== null && it.saved_size_mm !== undefined ? it.saved_size_mm : '');
+      const infVal = (it.inflation_layers && it.inflation_layers >= 2) ? it.inflation_layers
+                   : (it.saved_inflation_layers && it.saved_inflation_layers >= 2 ? it.saved_inflation_layers : '');
+      const allowInf = (it.entity_type === 'Face' || it.entity_type === 'Geometry');
+      const hasInf = allowInf && Number(infVal) >= 2;
+      // InflationOption 默认优先 1 (First Layer Thickness)；若 Mechanical 当前仍是 2 且用户未显式保存，也提示并默认可选 1
+      const infOpt = (it.saved_inflation_option !== null && it.saved_inflation_option !== undefined)
+        ? Number(it.saved_inflation_option)
+        : (it.inflation_option !== null && it.inflation_option !== undefined ? Number(it.inflation_option) : 1);
+      const fhVal = (it.first_layer_mm !== null && it.first_layer_mm !== undefined && it.first_layer_mm > 0)
+        ? it.first_layer_mm
+        : (it.saved_first_layer_mm !== null && it.saved_first_layer_mm !== undefined ? it.saved_first_layer_mm : '');
+      const grVal = (it.inflation_growth_rate !== null && it.inflation_growth_rate !== undefined && it.inflation_growth_rate > 1)
+        ? it.inflation_growth_rate
+        : (it.saved_growth_rate !== null && it.saved_growth_rate !== undefined ? it.saved_growth_rate : 1.2);
+      const fhEnabled = hasInf && infOpt === 1;
+      const kTxt = kindLabel[it.entity_type] || it.entity_type || '几何';
+      const isHoleName = /hole|孔|opening/i.test(it.name || '');
+      // 曲率捕捉：优先读 Mechanical 实时状态；若尚未建控制项且有保存记录则读记录；孔类未配置过时默认推荐勾选
+      const curvOn = it.sizing_name
+        ? !!it.capture_curvature
+        : (it.saved_capture_curvature !== undefined ? !!it.saved_capture_curvature : isHoleName);
+      const curvAng = (it.curvature_angle_deg !== null && it.curvature_angle_deg !== undefined)
+        ? it.curvature_angle_deg
+        : (it.saved_curvature_angle !== null && it.saved_curvature_angle !== undefined ? it.saved_curvature_angle : '');
+      const behVal = curvOn ? 'Soft' : (it.behavior || 'Soft');
+      return `<tr>
+        <td style="max-width:145px">
+          <div class="cat-name" title="${it.name}">
+            <span title="${dotTitle}" style="display:inline-block;width:8px;height:8px;border-radius:50%;
+                  background:${dotColor};margin-right:5px;flex:0 0 auto"></span>
+            <span style="overflow:hidden;text-overflow:ellipsis">${it.name}</span>
+          </div>
+          <div class="cat-tags">
+            <span class="badge info">${kTxt} ×${it.count}</span>
+            ${isHoleName ? '<span class="badge warn" title="孔类结构建议开启 Capture Curvature 捕捉圆弧曲率">孔</span>' : ''}
+          </div>
+        </td>
+        <td class="num"><input type="number" class="ns-size" data-i="${i}" step="0.5" min="0.2" max="200"
+            value="${szVal}" placeholder="全局" style="width:48px;padding:3px 4px"></td>
+        <td><select class="ns-beh" data-i="${i}" onchange="onNsBehChange(${i})"
+            style="background:var(--panel2);border:1px solid var(--line);
+            color:var(--fg);border-radius:5px;padding:3px 2px;font-size:11.5px">
+            <option value="Soft"${behVal==='Soft'?' selected':''}>软</option>
+            <option value="Hard"${behVal==='Hard'?' selected':''}>硬</option>
+          </select></td>
+        <td>
+          <div style="display:flex;align-items:center;gap:3px">
+            <input type="checkbox" class="ns-curv" data-i="${i}" ${curvOn ? 'checked' : ''}
+              onchange="onNsCurvToggle(${i})" style="width:14px;height:14px;margin:0;cursor:pointer"
+              title="开启局部 Capture Curvature（曲率捕捉，孔类结构推荐开启；开启时约束自动切为软 Soft）">
+            <input type="number" class="ns-cang" data-i="${i}" step="1" min="5" max="60"
+              value="${curvAng}" placeholder="°" ${curvOn ? '' : 'disabled'}
+              title="可选：局部 Curvature Normal Angle（°），留空则沿用全局曲率角"
+              style="width:38px;padding:2px 3px;font-size:11px;opacity:${curvOn ? '1' : '.45'}">
+          </div>
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:3px;flex-wrap:nowrap">
+            <input type="number" class="ns-inf" data-i="${i}" step="1" min="0" max="20"
+              value="${infVal}" placeholder="${allowInf ? '0' : '—'}" ${allowInf ? '' : 'disabled'}
+              oninput="onNsInfChange(${i})"
+              title="${allowInf ? '边界层最大层数（填 ≥2 自动创建 Inflation，填 0 或空则移除）' : '仅面分组支持边界层'}"
+              style="width:34px;padding:2px 3px;font-size:11px">
+            <select class="ns-iopt" data-i="${i}" onchange="onNsInfChange(${i})" ${hasInf ? '' : 'disabled'}
+              title="Inflation Option：推荐选「首层厚度 (First Layer Thickness)」以按 y+ 控制第一层网格高度"
+              style="background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:4px;padding:2px 2px;font-size:10.5px;opacity:${hasInf ? '1' : '.45'}">
+              <option value="1"${infOpt===1?' selected':''}>首层厚</option>
+              <option value="2"${infOpt===2?' selected':''}>平滑</option>
+            </select>
+            <input type="number" class="ns-fh" data-i="${i}" step="0.05" min="0.001" max="50"
+              value="${fhVal}" placeholder="首层mm" ${fhEnabled ? '' : 'disabled'}
+              title="First Layer Height（第一层厚度，单位 mm；按 y+ 估算结果填写）"
+              style="width:52px;padding:2px 3px;font-size:11px;opacity:${fhEnabled ? '1' : '.45'}">
+            <input type="number" class="ns-igr" data-i="${i}" step="0.05" min="1.05" max="2.5"
+              value="${hasInf ? grVal : ''}" placeholder="1.2" ${hasInf ? '' : 'disabled'}
+              title="Growth Rate（边界层增长率，默认 1.2）"
+              style="width:36px;padding:2px 3px;font-size:11px;opacity:${hasInf ? '1' : '.45'}">
+          </div>
+        </td>
+        <td><button class="btn" style="padding:2px 6px;font-size:11.5px" onclick="applyOneNs(${i})">应用</button></td>
+      </tr>`;
+    }).join('');
+    box.innerHTML = `<table style="width:100%">
+      <thead><tr><th>部位分组</th><th class="num">尺寸</th><th>约束</th><th>曲率</th><th>边界层（层/模式/首层mm/增长）</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table>`;
+  }catch(e){
+    box.innerHTML = `<div class="muted" style="color:#ffb4b4">读取异常：${e}</div>`;
+  }finally{
+    _nsBusy = false;
+  }
+}
+
+function onNsCurvToggle(i){
+  const cb = document.querySelector(`.ns-curv[data-i="${i}"]`);
+  const ang = document.querySelector(`.ns-cang[data-i="${i}"]`);
+  const beh = document.querySelector(`.ns-beh[data-i="${i}"]`);
+  const on = !!(cb && cb.checked);
+  if(ang){ ang.disabled = !on; ang.style.opacity = on ? '1' : '.45'; }
+  if(on && beh && beh.value !== 'Soft') beh.value = 'Soft';
+}
+
+function onNsBehChange(i){
+  const beh = document.querySelector(`.ns-beh[data-i="${i}"]`);
+  const cb = document.querySelector(`.ns-curv[data-i="${i}"]`);
+  const ang = document.querySelector(`.ns-cang[data-i="${i}"]`);
+  if(beh && beh.value === 'Hard' && cb && cb.checked){
+    cb.checked = false;
+    if(ang){ ang.disabled = true; ang.style.opacity = '.45'; }
+    toast('Hard 约束不支持局部曲率捕捉，已自动取消勾选');
+  }
+}
+
+function onNsInfChange(i){
+  const infEl = document.querySelector(`.ns-inf[data-i="${i}"]`);
+  const optEl = document.querySelector(`.ns-iopt[data-i="${i}"]`);
+  const fhEl = document.querySelector(`.ns-fh[data-i="${i}"]`);
+  const grEl = document.querySelector(`.ns-igr[data-i="${i}"]`);
+  const layers = infEl ? (parseInt(infEl.value, 10) || 0) : 0;
+  const on = layers >= 2;
+  if(optEl){ optEl.disabled = !on; optEl.style.opacity = on ? '1' : '.45'; }
+  const isFirst = on && (!optEl || optEl.value === '1');
+  if(fhEl){ fhEl.disabled = !isFirst; fhEl.style.opacity = isFirst ? '1' : '.45'; }
+  if(grEl){
+    grEl.disabled = !on; grEl.style.opacity = on ? '1' : '.45';
+    if(on && !grEl.value) grEl.value = '1.2';
+  }
+}
+
+let _LAST_YP_FH_MM = null;
+function toggleYplusCalc(){
+  const b = $('yplusBox');
+  if(!b) return;
+  b.hidden = !b.hidden;
+  if(!b.hidden) calcYplus();
+}
+function onYpPreset(){
+  const sel = $('ypModel'), tgt = $('ypTarget');
+  if(sel && tgt && sel.value !== 'custom') tgt.value = sel.value;
+  calcYplus();
+}
+function onYpFluid(){
+  const sel = $('ypFluid'), nu = $('ypNu');
+  if(sel && nu && sel.value !== 'custom') nu.value = sel.value;
+  calcYplus();
+}
+function calcYplus(){
+  const yp = parseFloat(($('ypTarget') && $('ypTarget').value) || '35');
+  const nu = parseFloat(($('ypNu') && $('ypNu').value) || '3.5e-6');
+  const U = parseFloat(($('ypU') && $('ypU').value) || '0.5');
+  const L = parseFloat(($('ypL') && $('ypL').value) || '2.0');
+  const out = $('ypOut');
+  if(!out) return;
+  if(!(yp > 0 && nu > 0 && U > 0 && L > 0)){
+    _LAST_YP_FH_MM = null;
+    out.textContent = '请输入大于 0 的参数';
+    return;
+  }
+  const Re = U * L / nu;
+  const Cf = 0.058 * Math.pow(Re, -0.2);
+  const uTau = U * Math.sqrt(Cf / 2.0);
+  const y_m = yp * nu / uTau;          // 第一层单元中心到壁面距离 y
+  const dy1_mm = y_m * 2.0 * 1000.0;   // 第一层网格高度 Δy1 = 2y (mm)
+  _LAST_YP_FH_MM = Number(dy1_mm >= 1 ? dy1_mm.toFixed(2) : (dy1_mm >= 0.05 ? dy1_mm.toFixed(3) : dy1_mm.toFixed(4)));
+  out.innerHTML = `Re=${Re.toExponential(2)} ｜ y=${(y_m*1000).toFixed(3)}mm<br><b>建议首层厚度 Δy₁ ≈ ${_LAST_YP_FH_MM} mm</b>`;
+}
+function fillYplusToNs(){
+  if(!_LAST_YP_FH_MM){ calcYplus(); }
+  if(!_LAST_YP_FH_MM){ toast('请先输入有效流速与粘度'); return; }
+  let n = 0;
+  NS_ITEMS.forEach((_, i) => {
+    const infEl = document.querySelector(`.ns-inf[data-i="${i}"]`);
+    const optEl = document.querySelector(`.ns-iopt[data-i="${i}"]`);
+    const fhEl = document.querySelector(`.ns-fh[data-i="${i}"]`);
+    if(infEl && (parseInt(infEl.value, 10) || 0) >= 2){
+      if(optEl) optEl.value = '1';
+      onNsInfChange(i);
+      if(fhEl) fhEl.value = String(_LAST_YP_FH_MM);
+      n++;
+    }
+  });
+  if(n > 0){
+    toast(`已将首层厚度 ${_LAST_YP_FH_MM} mm 填入 ${n} 个边界层分组（模式已设为首层厚度）`);
+  }else{
+    toast('请先在下方至少一个分组填好边界层层数（≥2）');
+  }
+}
+
+function _readNsRow(i){
+  const it = NS_ITEMS[i];
+  if(!it) return null;
+  const szEl = document.querySelector(`.ns-size[data-i="${i}"]`);
+  const bhEl = document.querySelector(`.ns-beh[data-i="${i}"]`);
+  const cvEl = document.querySelector(`.ns-curv[data-i="${i}"]`);
+  const angEl = document.querySelector(`.ns-cang[data-i="${i}"]`);
+  const infEl = document.querySelector(`.ns-inf[data-i="${i}"]`);
+  const optEl = document.querySelector(`.ns-iopt[data-i="${i}"]`);
+  const fhEl = document.querySelector(`.ns-fh[data-i="${i}"]`);
+  const grEl = document.querySelector(`.ns-igr[data-i="${i}"]`);
+  const rawSz = szEl ? szEl.value.trim() : '';
+  const rawInf = infEl && !infEl.disabled ? infEl.value.trim() : '';
+  const layers = rawInf === '' ? 0 : (parseInt(rawInf, 10) || 0);
+  const infOpt = optEl ? (parseInt(optEl.value, 10) || 1) : 1;
+  const rawFh = (layers >= 2 && infOpt === 1 && fhEl) ? fhEl.value.trim() : '';
+  const rawGr = (layers >= 2 && grEl) ? grEl.value.trim() : '';
+  const curvOn = !!(cvEl && cvEl.checked);
+  const rawAng = (curvOn && angEl) ? angEl.value.trim() : '';
+  return {
+    name: it.name,
+    size: rawSz === '' ? null : parseFloat(rawSz),
+    behavior: curvOn ? 'Soft' : (bhEl ? bhEl.value : 'Soft'),
+    capture_curvature: curvOn,
+    curvature_angle: rawAng === '' ? null : parseFloat(rawAng),
+    inflation_layers: layers,
+    inflation_option: layers >= 2 ? infOpt : null,
+    first_layer_mm: rawFh === '' ? null : parseFloat(rawFh),
+    inflation_growth_rate: rawGr === '' ? 1.2 : parseFloat(rawGr),
+    remove_if_empty: true
+  };
+}
+
+async function applyOneNs(i){
+  const row = _readNsRow(i);
+  if(!row) return;
+  setBusy(true, `应用部位细化「${row.name}」`);
+  try{
+    const r = await api('/api/named_selections/apply', {_timeoutMs: 120000, method:'POST',
+      body: JSON.stringify({items: [row]})});
+    if(r && r.ok){
+      const parts = [].concat(r.applied||[], r.inflations||[]);
+      log(`部位细化已应用：${parts.length ? parts.join('、') : (row.name + '（已清除细化）')}`);
+      toast('部位细化已应用');
+      await loadNamedSelections();
+      refresh();
+    }else{
+      log('部位细化失败：' + ((r && r.error) || ((r && r.errors)||[]).join('；')));
+      toast('部位细化失败');
+    }
+  }catch(e){ log('部位细化异常：' + e); }
+  setBusy(false);
+}
+
+async function applyAllNs(){
+  if(!NS_ITEMS.length){ toast('当前没有 SpaceClaim 分组'); return; }
+  const items = NS_ITEMS.map((_, i) => _readNsRow(i)).filter(Boolean);
+  setBusy(true, `批量应用 ${items.length} 个部位细化`);
+  try{
+    const r = await api('/api/named_selections/apply', {_timeoutMs: 300000, method:'POST',
+      body: JSON.stringify({items: items})});
+    if(r && (r.ok || (r.applied||[]).length || (r.inflations||[]).length)){
+      log(`部位细化完成：尺寸 ${(r.applied||[]).length} 项，边界层 ${(r.inflations||[]).length} 项`
+          + ((r.removed||[]).length ? `，移除 ${r.removed.length} 项` : ''));
+      if((r.errors||[]).length) log('部分失败：' + r.errors.join(' | '));
+      toast('部位细化已应用到 Mechanical');
+      await loadNamedSelections();
+      refresh();
+    }else{
+      log('部位细化失败：' + ((r && r.error) || ((r && r.errors)||[]).join('；')));
+      toast('部位细化失败');
+    }
+  }catch(e){ log('部位细化异常：' + e); }
+  setBusy(false);
+}
+
+/* ---------------- 单储罐：流体域网格质量验收（倾斜率<0.97 / 正交性>0.01 / 长宽比<100） ---------------- */
+let TANK_QUAL = null;
+
+function _fmtQNum(v){
+  if(v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  if(!isFinite(n)) return String(v);
+  if(Math.abs(n) < 1e-3 && n !== 0) return n.toExponential(2);
+  if(Math.abs(n) >= 1000) return n.toFixed(1);
+  return Number(n.toPrecision(4)).toString();
+}
+
+function renderTankQuality(data){
+  TANK_QUAL = data || null;
+  const tbl = $('tankQualTable'), sum = $('tankQualSum'),
+        badge = $('tankQualBadge'), adv = $('tankQualAdvice');
+  if(!tbl || !badge) return;
+  if(!data || !data.items){
+    badge.className = 'badge';
+    badge.textContent = '待验收';
+    tbl.innerHTML = '<div class="muted" style="font-size:12px">生成网格后点击「一键验收」评估三项流体域指标。</div>';
+    if(adv) adv.hidden = true;
+    return;
+  }
+  const ov = data.overall || 'pending';
+  if(ov === 'pass'){
+    badge.className = 'badge ok';
+    badge.style.background = '#123a26'; badge.style.color = '#7ee2a8';
+    badge.textContent = '✓ 验收通过';
+  }else if(ov === 'fail'){
+    badge.className = 'badge bad';
+    badge.style.background = '#3b1d1d'; badge.style.color = '#ffb4b4';
+    badge.textContent = `✗ 未达标 (${data.pass_count||0}/${data.total_count||3})`;
+  }else if(ov === 'not_meshed'){
+    badge.className = 'badge';
+    badge.style.background = ''; badge.style.color = '';
+    badge.textContent = '尚未划网格';
+  }else{
+    badge.className = 'badge warn';
+    badge.style.background = '#3a3212'; badge.style.color = '#ffd48a';
+    badge.textContent = '待验收';
+  }
+  if(sum){
+    sum.textContent = data.summary || '验收标准：网格倾斜率 < 0.97 ｜ 正交性 > 0.01 ｜ 长宽比 < 100';
+    sum.style.color = (ov === 'fail') ? '#ffb4b4' : (ov === 'pass' ? '#7ee2a8' : '');
+  }
+  const stTag = (it) => {
+    if(it.status === 'good') return '<span class="badge" style="background:#123a26;color:#7ee2a8">✓ 合格</span>';
+    if(it.status === 'warn') return '<span class="badge" style="background:#3a3212;color:#ffd48a" title="已满足标准但接近临界值">✓ 偏近阈值</span>';
+    if(it.status === 'bad')  return '<span class="badge" style="background:#3b1d1d;color:#ffb4b4">✗ 不合格</span>';
+    if(it.status === 'error') return `<span class="badge" style="background:#3b1d1d;color:#ffb4b4" title="${it.error||''}">读取失败</span>`;
+    return '<span class="muted">待测</span>';
+  };
+  const rows = (data.items || []).map(it => {
+    const valColor = it.status === 'bad' ? '#ffb4b4' : (it.status === 'good' ? '#7ee2a8' : (it.status === 'warn' ? '#ffd48a' : ''));
+    const fieldTag = it.field === 'min' ? 'Min' : 'Max';
+    return `<tr>
+      <td><b>${it.label}</b> <span class="muted" style="font-size:11px">${it.metric}</span></td>
+      <td><code style="font-size:11.5px">${it.rule_text}</code></td>
+      <td style="font-weight:600;color:${valColor}">${it.value !== null && it.value !== undefined ? fieldTag + ' ' + _fmtQNum(it.value) : '—'}</td>
+      <td class="muted">${_fmtQNum(it.avg)}</td>
+      <td>${stTag(it)}</td>
+    </tr>`;
+  }).join('');
+  tbl.innerHTML = `<table class="tbl"><thead><tr>
+    <th>指标</th><th>验收标准</th><th>实测最差值</th><th>平均值</th><th>结论</th>
+  </tr></thead><tbody>${rows}</tbody></table>`;
+
+  if(adv){
+    const tips = (data.items || []).filter(it => it.status === 'bad' || it.status === 'warn').map(it => it.advice).filter(Boolean);
+    if(tips.length){
+      adv.hidden = false;
+      adv.style.background = (ov === 'fail') ? '#2b1919' : '#2a2412';
+      adv.style.borderColor = (ov === 'fail') ? '#6b2626' : '#6b5720';
+      adv.style.color = (ov === 'fail') ? '#ffd0d0' : '#ffe6a3';
+      adv.innerHTML = `<div style="font-weight:600;margin-bottom:4px">${ov === 'fail' ? '整改建议（需调尺寸或修整流体域几何）：' : '优化提示：'}</div>`
+        + tips.map(t => `<div style="margin:2px 0">• ${t}</div>`).join('');
+    }else{
+      adv.hidden = true;
+      adv.innerHTML = '';
+    }
+  }
+  renderFlow();
+}
+
+async function loadTankQuality(){
+  try{
+    const r = await api('/api/tank_quality', {_timeoutMs: 15000});
+    if(r && r.ok) renderTankQuality(r);
+  }catch(e){}
+}
+
+async function runTankQuality(force){
+  if(BUSY){ toast('正在忙，稍后再试'); return; }
+  setBusy(true, '评估流体域质量（倾斜率 / 正交性 / 长宽比）');
+  try{
+    let r = await api('/api/tank_quality', {_timeoutMs: 600000, method:'POST',
+      body: JSON.stringify({force: !!force})});
+    if(r && r.need_confirm){
+      if(!confirm(r.message || '网格规模较大，继续评估？')){
+        setBusy(false);
+        return;
+      }
+      r = await api('/api/tank_quality', {_timeoutMs: 600000, method:'POST',
+        body: JSON.stringify({force: !!force, confirm: true})});
+    }
+    if(r && r.ok){
+      renderTankQuality(r);
+      const brief = (r.items || []).map(it => `${it.label}=${_fmtQNum(it.value)}(${it.verdict})`).join('；');
+      log(`流体域质量验收：${r.overall === 'pass' ? '✓ 全部达标' : '✗ 未达标'} — ${brief}`);
+      toast(r.overall === 'pass' ? '流体域质量验收通过' : '部分指标未达标，请看整改建议');
+    }else{
+      if(r && r.items) renderTankQuality(r);
+      log('流体域质量验收提示：' + ((r && r.error) || '失败'));
+      toast((r && r.error) || '验收失败');
+    }
+  }catch(e){ log('流体域质量验收异常：' + e); }
+  setBusy(false);
+}
+
+async function switchMode(mode){
+  if(mode === APP_MODE) return;
+  try{
+    const r = await api('/api/mode', {method:'POST', body: JSON.stringify({mode: mode})});
+    if(!r || !r.ok){ toast('切换模式失败'); return; }
+    applyModeUI(r.mode);
+    SCAN = null; SCAN_GROUPS = {}; OPEN_GROUPS = {};
+    const sl = $('scanList'); if(sl) sl.innerHTML = '';
+    const ss = $('scanSum'); if(ss) ss.textContent = '';
+    log(`已切换到「${r.mode === 'tank' ? '单储罐' : '集装箱'}」模式（规则/配置/知识包已独立隔离）`);
+    toast(`已切换：${r.mode === 'tank' ? '单储罐模式' : '集装箱模式'}`);
+    await loadConfig();
+    loadKb();
+    if($('dot').className.indexOf('on') >= 0) await loadCategories();
+  }catch(e){ log('切换模式异常：' + e); }
+}
+
+async function setUnitsMm(){
+  try{
+    const r = await api('/api/set_units', {method:'POST', body:'{}'});
+    if(r && r.ok){
+      log('单位系统已切换：' + (r.message || 'StandardNMM'));
+      toast('已切换为 mm 单位');
+      await refresh();
+    }else{
+      log('切换单位失败：' + ((r && r.error) || (r && r.message) || ''));
+      toast('切换单位失败');
+    }
+  }catch(e){ log('切换单位异常：' + e); }
+}
+
 /* ---------------- 状态 ---------------- */
 let _refreshBusy = false;
-async function refresh(){
+const _DIRTY_SETTINGS = new Set();
+
+function _updateSettingsDirtyUI(){
+  const tag = $('settingsDirtyTag');
+  if(tag) tag.hidden = (_DIRTY_SETTINGS.size === 0);
+  const minv = parseFloat($('sMinimumSize') ? $('sMinimumSize').value : '');
+  const defv = parseFloat($('sDefeatureTolerance') ? $('sDefeatureTolerance').value : '');
+  if(!isNaN(minv) && !isNaN(defv) && minv > 0 && defv > 0){
+    if(defv > minv){
+      $('yellowHint').innerHTML = `<span style="color:#ffb4b4">⚠ Defeature ${defv} > Minimum ${minv}：会出现黄色项，无法划网格</span>`;
+    }else{
+      $('yellowHint').innerHTML = `<span style="color:#7ee2a8">✓ Defeature ${defv} ≤ Minimum ${minv}：配置合法</span>`;
+    }
+  }
+}
+
+async function syncSettingsFromMech(){
+  _DIRTY_SETTINGS.clear();
+  _updateSettingsDirtyUI();
+  await refresh(true, true);
+  toast('已从 Mechanical 读取全局参数');
+}
+
+async function refresh(forceFresh, forceSyncInputs){
   if(_refreshBusy) return;
-  if(document.hidden) return;
+  if(document.hidden && !forceFresh) return;
   _refreshBusy = true;
   try{
     const p = await api('/api/ping', {_timeoutMs: 6000});
+    if(p && p.mode && p.mode !== APP_MODE) applyModeUI(p.mode);
     if(p && p.version) _APP_VER = p.version;
     if(p && p.expected_agent_version) _EXP_AGENT_VER = p.expected_agent_version;
     renderVersionBadge();
@@ -586,7 +1253,8 @@ async function refresh(){
         (window.CONNECT_CMD || 'execfile("<安装目录>/app/bridge_agent.py")');
       return;
     }
-    const st = await api('/api/status', {_timeoutMs: 12000});
+    const stUrl = forceFresh ? '/api/status?fresh=1' : '/api/status';
+    const st = await api(stUrl, {_timeoutMs: 20000});
     if(st && st.busy){
       $('bridgeText').textContent = 'Mechanical 忙：' + (st.step || '');
       return;
@@ -596,12 +1264,12 @@ async function refresh(){
       return;
     }
     LAST_STATUS = st;
-    renderStatus(st);
+    renderStatus(st, !!forceSyncInputs);
   }catch(e){ log('状态读取失败：' + e); }
   finally{ _refreshBusy = false; }
 }
 
-function renderStatus(st){
+function renderStatus(st, forceSyncInputs){
   if(!st || !st.ok){ log('状态异常：' + (st && st.error || '')); return; }
   $('vElements').textContent = fmt(st.elements);
   $('vNodes').textContent = fmt(st.nodes);
@@ -612,6 +1280,11 @@ function renderStatus(st){
   $('cardNodes').className = 'stat' + (st.nodes > budget ? ' bad' : '');
   $('vMeshState').textContent = st.mesh_state || '—';
   $('vUnits').textContent = st.unit_system || '—';
+  const uBtn = $('btnSetUnits');
+  if(uBtn){
+    const uStr = String(st.unit_system || '');
+    uBtn.hidden = !uStr || uStr === '—' || /NMM|mm/i.test(uStr);
+  }
   $('vControls').textContent = `${st.control_count||0} 个` +
       (st.controls ? '：' + st.controls.slice(0,6).map(c=>c.name).join('、') + ((st.controls.length>6)?' …':'') : '');
 
@@ -620,21 +1293,34 @@ function renderStatus(st){
   const mm = t => { if(!t) return null; const n = parseFloat(String(t).split('[')[0]); if(isNaN(n)) return null;
                     const low = String(t).replace(/\s/g,'').toLowerCase();
                     return (low.includes('[m]') && !low.includes('[mm]')) ? n*1000 : n; };
-  const minv = mm(s.MinimumSize), defv = mm(s.DefeatureTolerance);
-  if(minv !== null && defv !== null){
-    if(defv > minv){
-      $('yellowHint').innerHTML = `<span style="color:#ffb4b4">⚠ Defeature ${defv} > Minimum ${minv}：会出现黄色项，无法划网格</span>`;
-    }else{
-      $('yellowHint').innerHTML = `<span style="color:#7ee2a8">✓ Defeature ${defv} ≤ Minimum ${minv}：配置合法</span>`;
+  if(_DIRTY_SETTINGS.size === 0){
+    const minv = mm(s.MinimumSize), defv = mm(s.DefeatureTolerance);
+    const proxOn = (typeof s.CaptureProximity === 'string') && /true/i.test(s.CaptureProximity);
+    const pminv = mm(s.ProximityMinimumSize);
+    if(minv !== null && defv !== null){
+      if(defv > minv && minv > 0){
+        $('yellowHint').innerHTML = `<span style="color:#ffb4b4">⚠ Defeature ${defv} > Minimum ${minv}：会出现黄色项，点「应用」将自动修正</span>`;
+      }else if(proxOn && defv > 0 && (pminv === null || pminv <= 0 || defv > pminv)){
+        $('yellowHint').innerHTML = `<span style="color:#ffb4b4">⚠ 邻近捕捉已开，Proximity Min Size(${pminv||0}) < Defeature(${defv})：会亮黄，点「应用」自动同步</span>`;
+      }else{
+        $('yellowHint').innerHTML = `<span style="color:#7ee2a8">✓ Defeature ${defv} ≤ Minimum ${minv}：配置合法</span>`;
+      }
     }
   }
 
-  // 同步输入框（仅在用户没有正在编辑时）
+  // 同步输入框：绝不覆盖用户改过但未应用的字段，且 Mechanical 处于默认 0 时不冲掉已填/已保存数值
   for(const k of ['ElementSize','MinimumSize','DefeatureTolerance','CurvatureNormalAngle']){
     const v = mm(s[k]);
-    if(v !== null && document.activeElement.id !== 's'+k) $('s'+k).value = Math.round(v*100)/100;
+    const el = $('s'+k);
+    if(!el || v === null) continue;
+    const isFocused = document.activeElement && document.activeElement.id === 's'+k;
+    if(forceSyncInputs){
+      el.value = Math.round(v*100)/100;
+    }else if(!isFocused && !_DIRTY_SETTINGS.has(k) && v > 0){
+      el.value = Math.round(v*100)/100;
+    }
   }
-  if(typeof s.CaptureProximity === 'string')
+  if(typeof s.CaptureProximity === 'string' && (forceSyncInputs || !_DIRTY_SETTINGS.has('CaptureProximity')))
     $('sCaptureProximity').checked = /true/i.test(s.CaptureProximity);
   renderFlow();
 }
@@ -643,6 +1329,7 @@ function renderStatus(st){
 async function loadConfig(){
   const r = await api('/api/config');
   CFG = r.config;
+  if(CFG && CFG.mode) applyModeUI(CFG.mode);
   const s = CFG.settings || {};
   ['ElementSize','MinimumSize','DefeatureTolerance','CurvatureNormalAngle'].forEach(k=>{
     if(s[k] !== undefined) $('s'+k).value = s[k];
@@ -1060,17 +1747,19 @@ async function connectSelected(){
   PICKED_PID = pid;
   log('点击连接：PID ' + pid + '（' + (inst.project || '未知工程') + '，' +
       (inst.connected ? '已连接' : '未连接') + '）');
-  setBusy(true, inst.connected ? '切换实例' : '连接实例');
+  setBusy(true, inst.connected ? '切换实例' : '一键自动连接 Mechanical');
   try{
-    const r = await api('/api/connect', {method:'POST',
+    const r = await api('/api/connect', {_timeoutMs: 60000, method:'POST',
       body: JSON.stringify({pid: pid})});
     if(!r.ok){ log('连接失败：' + (r.error || '')); toast('连接失败'); setBusy(false); return; }
     if(r.connected){
+      const g = $('connectGuide'); if(g) g.style.display = 'none';
       log(r.message || '已切换');
-      toast('已切换到 PID ' + pid);
+      toast(r.stage ? ('已一键连接 PID ' + pid) : ('已切换到 PID ' + pid));
       PICKED_PID = pid;
       await loadAgents();
       await refresh();
+      loadCategories();
     }else{
       log('未连接：' + (r.message || ''));
       log('命令已放入剪贴板：' + (r.command || ''));
@@ -1100,32 +1789,57 @@ async function connectSelected(){
   setBusy(false);
 }
 
+async function installMechAddin(){
+  try{
+    const r = await api('/api/mech_addin/install', {method:'POST', body:'{}'});
+    if(r && r.ok){
+      log('✔ ' + (r.message || '已安装 Mechanical 自动连接插件'));
+      toast('自动连接插件已安装，按提示启用一次即可永久自动连');
+      const box = $('connectGuide');
+      if(box){
+        box.innerHTML = `
+          <div style="font-size:12.5px;line-height:1.75">
+            <b style="color:#7ee2a8">✔ 已安装 Mechanical 原生自动连接插件（MeshKitBridge）</b>
+            <div style="margin-top:6px">只需一次性启用（之后每次打开 Mechanical 自动连接，像 SpaceClaim 一样）：</div>
+            <div style="margin-left:8px;margin-top:4px">
+              1. 在 Workbench 顶部菜单点 <b>Extensions → Manage Extensions</b><br>
+              2. 找到并勾选 <b>MeshKitBridge</b>，右键或勾选 <b>Load as default</b><br>
+              3. 下次打开 Mechanical 即自动上线（工具栏还会出现「重载桥接」按钮）
+            </div>
+            <div class="muted" style="margin-top:6px">安装路径：<code>${(r.xml_path||'').replace(/</g,'&lt;')}</code></div>
+            <div style="margin-top:8px">
+              <button class="btn primary" onclick="loadAgents()" style="padding:3px 10px">刷新连接状态</button>
+              <button class="btn" onclick="$('connectGuide').style.display='none'" style="padding:3px 10px">关闭</button>
+            </div>
+          </div>`;
+      }
+    }else{
+      log('插件安装失败：' + ((r && r.error) || '未知错误'));
+      toast('安装失败');
+    }
+  }catch(e){ log('插件安装异常：' + e); }
+}
+
 function showConnectGuide(pid, r){
   const box = $('connectGuide');
   if(!box) return;
   box.style.display = 'block';
-  const stage = r.stage ? ('（自动尝试停在：' + r.stage + '）') : '';
+  const installed = !!r.addin_installed;
   box.innerHTML = `
     <div style="font-size:12.5px;line-height:1.75">
-      <b style="color:#ffd48a">PID ${pid} 自动连接未成功</b>${stage}
-      <div style="margin-top:8px">页面已经做了：</div>
-      <div class="muted" style="margin-left:8px">
-        · 把该 Mechanical 窗口激活并最大化<br>
-        · 自动打开 Scripting 面板（如未打开）<br>
-        · 发送 Ctrl+F5 运行（最多 3 次）
+      <b style="color:#ffd48a">PID ${pid} 尚未连接桥接</b>
+      <div style="margin-top:6px">${(r.message||'').replace(/</g,'&lt;')}</div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn primary" onclick="installMechAddin()" style="padding:4px 10px">
+          ${installed ? '重新安装/更新自动连接插件' : '一键安装 Mechanical 自动连接插件'}
+        </button>
+        <button class="btn" onclick="copyConnectCmd()" style="padding:4px 10px">复制临时命令</button>
+        <button class="btn" onclick="loadAgents()" style="padding:4px 10px">重试检测</button>
+        <button class="btn" onclick="$('connectGuide').style.display='none'" style="padding:4px 10px">关闭</button>
       </div>
-      <div style="margin-top:8px">还需要你手动一步：</div>
-      <div style="margin-left:8px">
-        1. 切到那个 Mechanical 窗口<br>
-        2. 点一下右侧 Scripting 面板里的<b>代码区</b>（光标进去）<br>
-        3. 按 <b>Ctrl+F5</b>（编辑器里已保留 <code>execfile(...)</code> 命令）
-      </div>
-      <div class="muted" style="margin-top:6px">
-        命令：<code>${(r.command||'').replace(/</g,'&lt;')}</code>
-      </div>
-      <div style="margin-top:8px">
-        <button class="btn" onclick="loadAgents()" style="padding:3px 10px">我按完了，重试检测</button>
-        <button class="btn" onclick="$('connectGuide').style.display='none'" style="padding:3px 10px">关闭</button>
+      <div class="muted" style="margin-top:8px">
+        当前已打开窗口临时接入：在 Mechanical 的 Scripting 代码区 <b>Ctrl+V</b> 后按 <b>Ctrl+F5</b><br>
+        <code>${(r.command||'').replace(/</g,'&lt;')}</code>
       </div>
     </div>`;
 }
@@ -1393,25 +2107,37 @@ async function applyScan(){
   setBusy(false);
 }
 
-/* ---------------- 7 步流程指示 ---------------- */
+/* ---------------- 流程指示（按模式自动切换 7 步 / 5 步） ---------------- */
 function renderFlow(){
   const bar = $('flowBar');
   if(!bar) return;
   const bridged = $('dot').className.indexOf('on') >= 0;
-  const unitsOk = ($('vUnits') ? $('vUnits').textContent : '').indexOf('NMM') >= 0;
+  const uStr = ($('vUnits') ? $('vUnits').textContent : '') || '';
+  const unitsOk = /NMM|mm/i.test(uStr);
   const cats = LAST_CATS.length;
   const st = ($('vMeshState') ? $('vMeshState').textContent : '') || '';
-  const steps = [
-    ['1 桥接+单位', bridged && unitsOk, '点 MeshKit_Check；单位自动设 mm'],
-    ['2 全局扫描', !!SCAN, '扫描模型'],
-    ['3 重命名', !!(SCAN && SCAN.matched), '重命名+分组（或手动改名）'],
-    ['4 分组', cats > 0, '按扫描结果建控制项'],
-    ['5 应用参数', cats > 0, '应用设置与尺寸'],
-    ['6 生成网格', /Solved|NotSolved/.test(st), '生成网格（会自动做前置检查）'],
-    ['7 质量分析', false, '质量报告 → 读取当前指标']
-  ];
-  bar.innerHTML = steps.map(([t, ok, tip]) =>
-    `<span title="${tip}" style="padding:2px 9px;border-radius:11px;
+  const steps = (APP_MODE === 'tank')
+    ? [
+        ['1 桥接+mm单位', bridged && unitsOk, unitsOk ? '已连接且为 mm 单位' : '当前非 mm 单位，点此切换 mm', !unitsOk && bridged ? 'setUnitsMm()' : ''],
+        ['2 重命名分组', cats > 0, '前往「② 重命名分组」整理 Geometry', "location.href='/organize'"],
+        ['3 尺寸与方法', cats > 0, '设置尺寸并应用到 Mesh', 'applyAll()'],
+        ['4 生成网格', /Solved/.test(st), '生成网格（自动预估节点）', 'generateMesh()'],
+        ['5 质量验收', !!(TANK_QUAL && TANK_QUAL.overall === 'pass'), '按流体域标准验收：倾斜率<0.97 / 正交性>0.01 / 长宽比<100', 'runTankQuality(false)']
+      ]
+    : [
+        ['1 桥接+单位', bridged && unitsOk, unitsOk ? '已连接且为 mm 单位' : '当前非 mm 单位，点此切换 mm', !unitsOk && bridged ? 'setUnitsMm()' : ''],
+        ['2 重命名分组', cats > 0, '前往「② 重命名分组」完成 Geometry 重命名与分组', "location.href='/organize'"],
+        ['3 接触关系', cats > 0, '前往「③ 接触关系」检查漏接触与误接触', "location.href='/contacts'"],
+        ['4 应用参数', cats > 0, '应用设置与尺寸', 'applyAll()'],
+        ['5 生成网格', /Solved|NotSolved/.test(st), '生成网格（会自动做前置检查）', 'generateMesh()'],
+        ['6 质量分析', false, '质量报告 → 读取当前指标', "window.open('/report','_blank')"]
+      ];
+  const modeTag = APP_MODE === 'tank'
+    ? '<span style="padding:2px 8px;border-radius:11px;background:#0c2d3d;color:#7dd3fc;border:1px solid #0369a1;font-weight:600">单储罐模式</span>'
+    : '<span style="padding:2px 8px;border-radius:11px;background:#1e293b;color:#93c5fd;border:1px solid #334155;font-weight:600">集装箱模式</span>';
+  bar.innerHTML = modeTag + steps.map(([t, ok, tip, act]) =>
+    `<span title="${tip}" ${act ? `onclick="${act}"` : ''} style="padding:2px 9px;border-radius:11px;
+      cursor:${act ? 'pointer' : 'default'};
       background:${ok ? '#123a26' : '#1c2430'};color:${ok ? '#7ee2a8' : '#8fa3bd'};
       border:1px solid ${ok ? '#1f6f4a' : '#27313f'}">${t}</span>`).join('');
 }
@@ -2136,20 +2862,20 @@ async function loadCategories(){
       + (shell?`，其中 <b style="color:#9fd2ff">${shell}</b> 类含壳体`:'')
       + (thin?`，<b style="color:#ffd48a">${thin}</b> 类含薄板`:'') + '。';
     renderSuggestHint();
-    loadFavorites();
     log(`类别扫描完成：${LAST_CATS.length} 类 / ${r.total_bodies} 体`);
   }catch(e){ log('类别读取异常：'+e); }
   finally{ _catBusy = false; }
 }
 function readSettingsFromUI(){
-  return {
-    ElementSize: +$('sElementSize').value,
-    MinimumSize: +$('sMinimumSize').value,
-    DefeatureTolerance: +$('sDefeatureTolerance').value,
-    CurvatureNormalAngle: +$('sCurvatureNormalAngle').value,
+  const out = {
     CaptureCurvature: true,
     CaptureProximity: $('sCaptureProximity').checked,
   };
+  for(const k of ['ElementSize','MinimumSize','DefeatureTolerance','CurvatureNormalAngle']){
+    const v = parseFloat($('s'+k).value);
+    if(!isNaN(v) && v > 0) out[k] = v;
+  }
+  return out;
 }
 function readSizesFromUI(){
   const out = {};
@@ -2185,58 +2911,347 @@ async function applyAll(){
       methods: _methods,
       divisions: _divs
     });
-    if(!r.ok){ log('应用失败：' + (r.error||'')); toast('应用失败'); }
+    if(!r.ok){ log('应用失败：' + (r.error||'')); toast('应用失败：' + (r.error||'')); }
     else{
-      log(`已应用：设置 ${(r.settings||[]).length} 项，尺寸 ${(r.sizes||[]).length} 项`);
+      const errs = [].concat(r.errors||[], ((r.methods||{}).errors||[]));
+      log(`已应用：设置 ${(r.settings||[]).length} 项（${(r.settings||[]).join('、')}），尺寸 ${(r.sizes||[]).length} 项`);
+      if(r.auto_adjusted && r.auto_adjusted.length){
+        r.auto_adjusted.forEach(msg => log('自动防冲突：' + msg));
+      }
       const m = r.methods || {};
       if(m.created && m.created.length) log('新建方法控制项：' + m.created.join('、'));
       if(m.updated && m.updated.length) log('更新方法控制项：' + m.updated.join('、'));
       if(m.deleted && m.deleted.length) log('取消方法控制项（改回自动）：' + m.deleted.join('、'));
-      const errs = [].concat(r.errors||[], (m.errors||[]));
-      if(errs.length) log('部分失败：' + errs.join(' | '));
-      toast('设置已应用到 Mechanical');
+      if(errs.length){
+        log('部分失败：' + errs.join(' | '));
+        toast('部分设置写入失败，请看执行日志');
+      }else{
+        _DIRTY_SETTINGS.clear();
+        _updateSettingsDirtyUI();
+        toast('设置已应用到 Mechanical');
+      }
       await loadCategories();      // 应用后立刻刷新灯色，不用等自动刷新
     }
   }catch(e){ log('应用异常：'+e); }
-  setBusy(false); refresh();
+  setBusy(false); refresh(true);
+}
+
+let _LAST_MESH_ANALYSIS = null;
+
+function _escH(s){
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function _copyTextFallback(text, okMsg){
+  const t = String(text || '');
+  if(!t){ toast('没有可复制的内容'); return; }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(
+      () => toast(okMsg || '已复制到剪贴板'),
+      () => {
+        try{
+          const ta = document.createElement('textarea');
+          ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); document.body.removeChild(ta);
+          toast(okMsg || '已复制到剪贴板');
+        }catch(e){ toast('复制失败，请点「预览发送文本」手动复制'); }
+      }
+    );
+  }else{
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+      toast(okMsg || '已复制到剪贴板');
+    }catch(e){ toast('复制失败，请点「预览发送文本」手动复制'); }
+  }
+}
+
+function copySpaceClaimBrief(){
+  const brief = (_LAST_MESH_ANALYSIS && _LAST_MESH_ANALYSIS.spaceclaim_brief) || '';
+  _copyTextFallback(brief, '已复制！可直接粘贴到 SpaceClaim 聊天里');
+}
+
+async function pushBriefToSpaceClaim(silent){
+  const r0 = _LAST_MESH_ANALYSIS || {};
+  const brief = (r0.spaceclaim_brief || '').trim();
+  if(!brief && !(r0.root_causes && r0.root_causes.length)){
+    if(!silent) toast('暂无可推送的几何分析意见，请先点「深度分析原因」');
+    return;
+  }
+  const errLine = ((r0.messages || []).find(m => /error/i.test(m.severity || '')) || {}).text || r0.summary || '';
+  const bodyName = r0.body_name || ((r0.inspected_bodies || []).map(b => b && b.name).filter(Boolean).join(', ')) || '';
+  const _parseCoord = (s) => {
+    const m = String(s || '').match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+    return m ? [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])] : null;
+  };
+  const defects = [];
+  (r0.culprit_table || []).slice(0, 8).forEach(x => {
+    defects.push({
+      title: `${x.tag || '异常面'} (${x.ns || x.id || ''})`,
+      severity: x.tag === '零间隙重合面' ? 'critical' : 'warn',
+      coord: _parseCoord(x.centroid),
+      description: `面 ${x.id} · 单元 ${x.elem_count || 0} · 均尺寸 ${x.avg_size_mm || '?'} mm`,
+    });
+  });
+  (r0.sliver_list || []).slice(0, 8).forEach(sl => {
+    defects.push({
+      title: `极窄细条面 (${sl.ns || sl.id || ''})`,
+      severity: sl.defeatured ? 'warn' : 'critical',
+      coord: _parseCoord(sl.centroid),
+      description: `面 ${sl.id} · 面积 ${sl.area_mm2} mm² · 宽 ${sl.approx_width_mm} mm${sl.defeatured ? '（已去特征抑制）' : ''}`,
+    });
+  });
+  try{
+    const resp = await api('/api/scdm/mesh_feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: `Mechanical 划网几何修复建议${bodyName ? '（' + bodyName + '）' : ''}`,
+        model: bodyName || (window._PROJ_NAME || ''),
+        source: silent ? 'mechanical_auto' : 'mechanical_ui',
+        error_message: errLine,
+        advice: r0.summary || '',
+        defects: defects,
+        markdown: brief || r0.summary || '',
+      })
+    });
+    if(resp && resp.ok){
+      log('📩 已将 Mechanical 划网修改意见推送至 SpaceClaim 网页端改模端口 (/scdm.html)');
+      if(!silent) toast('已推送到 SpaceClaim 网页端改模收件箱！');
+    }else if(!silent){
+      toast('推送失败：' + ((resp && resp.error) || ''));
+    }
+  }catch(e){
+    if(!silent) toast('推送异常：' + e);
+  }
+}
+
+function toggleSpaceClaimPreview(){
+  const box = $('scBriefWrap');
+  if(!box) return;
+  box.hidden = !box.hidden;
+}
+
+async function highlightDiagFaces(faceIds, nsName){
+  const ids = (Array.isArray(faceIds) ? faceIds : []).map(x => parseInt(x, 10)).filter(x => !isNaN(x));
+  if(!ids.length){ toast('没有可高亮的问题面 ID'); return; }
+  const nm = nsName || 'ERR_DIAG_FACES';
+  try{
+    const r = await api('/api/highlight_faces', {
+      method: 'POST',
+      body: JSON.stringify({face_ids: ids, name: nm})
+    });
+    if(r && r.ok){
+      log(`已在 Mechanical 高亮 ${r.count} 张问题面（Named Selection: ${r.name}）`);
+      toast(`已在 Mechanical 高亮 ${r.count} 张面（${r.name}）`);
+    }else{
+      log('高亮失败：' + ((r && r.error) || '未知错误'));
+      toast('高亮失败：' + ((r && r.error) || ''));
+    }
+  }catch(e){
+    log('高亮异常：' + e);
+    toast('高亮异常');
+  }
 }
 
 async function analyzeMeshRun(){
+  switchMidTab('ai');
+  const box = $('summary');
+  const fnd = $('findings');
+  const btn = $('btnMeshAnalyze');
+  if(btn) btn.disabled = true;
+  if(box) box.textContent = '正在深度取证 Mechanical 报错、表面网格密度与几何重合/细条面（约 2~5 秒）…';
   try{
-    const r = await api('/api/mesh_analyze');
-    if(!r.ok){ log('网格消息分析失败：' + (r.error||'')); return; }
-    const box = $('summary');
-    const fnd = $('findings');
+    const r = await api('/api/mesh_analyze', {_timeoutMs: 95000});
+    if(!r || !r.ok){
+      const err = (r && r.error) || '读取失败';
+      if(box) box.textContent = '网格错误分析失败：' + err;
+      log('网格消息分析失败：' + err);
+      return;
+    }
+    _LAST_MESH_ANALYSIS = r;
+    // 若检出严重几何缺陷或体网格未生成成功，自动静默同步推送到 SpaceClaim 改模接收端口
+    try{
+      const _st0 = r.stage_info || {};
+      const _hasCrit = (r.root_causes || []).some(c => c && (c.severity === 'critical' || c.severity === 'warning'));
+      if(r.spaceclaim_brief && (_hasCrit || (_st0.stage && _st0.stage !== 'volume_ok'))){
+        pushBriefToSpaceClaim(true);
+      }
+    }catch(_e){}
     if(box){
       box.textContent = r.summary || '（无消息）';
     }
     if(fnd){
-      const issues = r.issues || [];
-      const bodies = r.bodies || [];
       let html = '';
-      if(issues.length){
-        html += '<div style="font-size:12px;margin-top:8px">按问题归类：</div>';
-        html += issues.map(i => `<div style="margin:6px 0;padding:6px 8px;
-            background:#1b2431;border-left:3px solid #ffb84d;border-radius:4px">
-          <b style="color:#ffd48a">${i.issue}</b>
-          <span class="muted">×${i.count}</span>
-          <div style="font-size:11.5px;color:#9fd2ff;margin-top:2px">→ ${i.advice}</div>
-          ${i.bodies && i.bodies.length ? `<div class="muted" style="font-size:11px;
-              margin-top:2px">涉及：${i.bodies.slice(0,6).join('、')}</div>` : ''}
-        </div>`).join('');
+      if(r.deep){
+        const st = r.stage_info || {};
+        const msgs = r.messages || [];
+        const causes = r.root_causes || [];
+        const tbl = r.culprit_table || [];
+        const slivers = r.sliver_list || [];
+        const hiIds = r.highlight_face_ids || [];
+        const slIds = r.sliver_face_ids || [];
+
+        // 顶部快捷操作栏：复制给 SpaceClaim + 高亮主问题面 + 预览文本
+        html += `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px">`;
+        if(r.spaceclaim_brief){
+          html += `<button class="btn primary" style="padding:4px 10px;font-size:11.5px;background:#8c4a12;border-color:#b8651b"
+              onclick="pushBriefToSpaceClaim(false)" title="直接推送到 SpaceClaim 网页端 (/scdm.html) 的实时改模收件箱并支持 3D 亮灯定位">📩 推送到 SpaceClaim 改模端口</button>`;
+          html += `<button class="btn primary" style="padding:4px 10px;font-size:11.5px"
+              onclick="copySpaceClaimBrief()">复制给 SpaceClaim 的修复意见</button>`;
+          html += `<button class="btn" style="padding:4px 8px;font-size:11.5px"
+              onclick="toggleSpaceClaimPreview()">预览文本</button>`;
+        }
+        if(hiIds.length){
+          html += `<button class="btn" style="padding:4px 9px;font-size:11.5px;border-color:#ffb84d;color:#ffd48a"
+              onclick="highlightDiagFaces(${JSON.stringify(hiIds)}, 'ERR_DIAG_FACES')"
+              title="在 Mechanical 中创建/更新 ERR_DIAG_FACES 组并选中高亮问题面">Mechanical 高亮主问题面 (${hiIds.length})</button>`;
+        }
+        if(slIds.length){
+          html += `<button class="btn" style="padding:4px 8px;font-size:11.5px"
+              onclick="highlightDiagFaces(${JSON.stringify(slIds)}, 'ERR_DIAG_SLIVERS')"
+              title="在 Mechanical 中高亮极窄细条面">高亮细条面 (${slIds.length})</button>`;
+        }
+        html += `</div>`;
+
+        if(r.spaceclaim_brief){
+          html += `<div id="scBriefWrap" hidden style="margin-bottom:10px">
+            <div class="muted" style="font-size:11px;margin-bottom:4px">以下内容可直接复制发送给做 SpaceClaim 的同事/聊天窗口：</div>
+            <textarea readonly style="width:100%;height:190px;font-size:11.5px;line-height:1.45;background:#111722;color:#dbe7f5;border:1px solid #2b384b;border-radius:6px;padding:8px">${_escH(r.spaceclaim_brief)}</textarea>
+          </div>`;
+        }
+
+        // 1) 划网阶段 + Mechanical 原始报错消息
+        const stageColor = st.stage === 'volume_ok' ? '#38d17a' : (st.stage === 'surface_only' || st.stage === 'empty' ? '#ff6b6b' : '#ffb84d');
+        html += `<div style="margin:6px 0 10px;padding:8px 10px;background:#151d28;border:1px solid #253244;border-left:3px solid ${stageColor};border-radius:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+            <b style="font-size:12px;color:${stageColor}">划网阶段：${_escH(st.label || '未知')}</b>
+            <span class="muted" style="font-size:11px">${r.elapsed_s ? `耗时 ${r.elapsed_s}s` : ''}</span>
+          </div>
+          <div style="font-size:11.5px;color:#c7d3e2;margin-top:4px;line-height:1.5">${_escH(st.detail || '')}</div>`;
+        const errWarns = msgs.filter(m => /error|warn/i.test(m.severity || ''));
+        if(errWarns.length){
+          html += `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #222e3f">
+            <div class="muted" style="font-size:11px;margin-bottom:3px">Mechanical 报错/警告原文：</div>`;
+          errWarns.slice(0, 5).forEach(m => {
+            const isE = /error/i.test(m.severity || '');
+            html += `<div style="font-size:11px;line-height:1.45;margin:3px 0;color:${isE ? '#ffb4b4' : '#ffe0a3'}">
+              <span class="badge" style="padding:0 5px;font-size:10px;margin-right:4px;background:${isE ? '#4a1c1c' : '#3d2e14'};color:${isE ? '#ffb4b4' : '#ffd48a'}">${_escH(m.severity)}</span>
+              ${m.source ? `<b>[${_escH(m.source)}]</b> ` : ''}${_escH(m.text)}
+              ${m.time ? `<span class="muted"> (${_escH(m.time)})</span>` : ''}
+            </div>`;
+          });
+          html += `</div>`;
+        }
+        html += `</div>`;
+
+        // 2) 深度根因分析与具体修改意见卡片
+        if(causes.length){
+          html += `<div style="font-size:12px;font-weight:600;margin:8px 0 4px;color:#e4edf7">根因定位与修改意见（共 ${causes.length} 项）</div>`;
+          causes.forEach((rc, idx) => {
+            const sev = rc.severity || 'info';
+            const borderC = sev === 'critical' ? '#ff5a5f' : (sev === 'warning' ? '#ffb84d' : '#4aa3ff');
+            const bgC = sev === 'critical' ? '#26161a' : (sev === 'warning' ? '#241e14' : '#151e2b');
+            const tagBg = sev === 'critical' ? '#5c1d22' : (sev === 'warning' ? '#4a3714' : '#1b3554');
+            const tagFg = sev === 'critical' ? '#ffb4b8' : (sev === 'warning' ? '#ffd98a' : '#9fd2ff');
+            const fids = rc.face_ids || [];
+            html += `<div style="margin:7px 0;padding:9px 10px;background:${bgC};border:1px solid #293446;border-left:3px solid ${borderC};border-radius:6px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                <div>
+                  <span class="badge" style="background:${tagBg};color:${tagFg};font-size:10.5px;margin-right:5px">${_escH(rc.tag || sev)}</span>
+                  <b style="font-size:12.5px;color:#f0f5fc">${_escH(rc.title || '')}</b>
+                </div>
+                ${fids.length ? `<button class="btn" style="padding:2px 7px;font-size:11px"
+                    onclick="highlightDiagFaces(${JSON.stringify(fids)}, 'ERR_DIAG_${idx + 1}')">高亮定位 (${fids.length})</button>` : ''}
+              </div>`;
+            if((rc.evidence || []).length){
+              html += `<div style="margin-top:6px;font-size:11.5px;color:#d8e3f0;line-height:1.5">
+                <div class="muted" style="font-size:11px">定位证据：</div>
+                <ul style="margin:3px 0 0 16px;padding:0">${rc.evidence.map(e => `<li style="margin:2px 0">${_escH(e)}</li>`).join('')}</ul>
+              </div>`;
+            }
+            if(rc.why){
+              html += `<div style="margin-top:6px;font-size:11.5px;color:#b8c7da;line-height:1.5">
+                <span class="muted">成因解析：</span>${_escH(rc.why)}
+              </div>`;
+            }
+            if((rc.fixes || []).length){
+              html += `<div style="margin-top:6px;padding:6px 8px;background:rgba(20,56,38,0.45);border:1px solid #22543d;border-radius:5px;font-size:11.5px;color:#a8f0c6;line-height:1.55">
+                <div style="font-weight:600;color:#7ee2a8;margin-bottom:2px">具体修改意见：</div>
+                <ol style="margin:2px 0 0 16px;padding:0">${rc.fixes.map(fx => `<li style="margin:2px 0">${_escH(fx)}</li>`).join('')}</ol>
+              </div>`;
+            }
+            html += `</div>`;
+          });
+        }
+
+        // 3) 异常面明细表
+        if(tbl.length){
+          html += `<div style="font-size:12px;font-weight:600;margin:10px 0 4px;color:#e4edf7">异常面明细表</div>
+            <div style="overflow:auto;max-height:220px;border:1px solid #243040;border-radius:5px">
+              <table style="font-size:11px;width:100%">
+                <thead><tr><th>面ID</th><th>分组</th><th>坐标 (mm)</th><th class="num">单元数</th><th class="num">均尺寸</th><th>标记</th></tr></thead>
+                <tbody>${tbl.map(x => `<tr>
+                  <td><b>${_escH(x.id)}</b></td>
+                  <td>${_escH(x.ns)}</td>
+                  <td style="white-space:nowrap">${_escH(x.centroid)}</td>
+                  <td class="num" style="color:${x.elem_count >= 10000 ? '#ff9999' : '#d8e3f0'}">${fmt(x.elem_count)}</td>
+                  <td class="num">${x.avg_size_mm !== null && x.avg_size_mm !== undefined ? x.avg_size_mm + ' mm' : '—'}</td>
+                  <td><span class="badge" style="font-size:10px;background:${x.tag === '零间隙重合面' ? '#5c1d22' : '#3d2e14'};color:${x.tag === '零间隙重合面' ? '#ffb4b8' : '#ffd48a'}">${_escH(x.tag)}</span></td>
+                </tr>`).join('')}</tbody>
+              </table>
+            </div>`;
+        }
+
+        // 4) 若未发现任何几何/网格根因但有传统消息归类，则补充展示
+        if(!causes.length && (r.issues || []).length){
+          html += '<div style="font-size:12px;margin-top:8px">按问题归类：</div>';
+          html += r.issues.map(i => `<div style="margin:6px 0;padding:6px 8px;
+              background:#1b2431;border-left:3px solid #ffb84d;border-radius:4px">
+            <b style="color:#ffd48a">${_escH(i.issue)}</b>
+            <span class="muted">×${i.count}</span>
+            <div style="font-size:11.5px;color:#9fd2ff;margin-top:2px">→ ${_escH(i.advice)}</div>
+          </div>`).join('');
+        }
+        if(!causes.length && !(r.issues || []).length && !tbl.length){
+          html += '<div class="muted" style="font-size:12px;color:#7ee2a8;margin-top:6px">未检出报错、重合面或异常细条面。</div>';
+        }
+      }else{
+        const issues = r.issues || [];
+        const bodies = r.bodies || [];
+        if(issues.length){
+          html += '<div style="font-size:12px;margin-top:8px">按问题归类：</div>';
+          html += issues.map(i => `<div style="margin:6px 0;padding:6px 8px;
+              background:#1b2431;border-left:3px solid #ffb84d;border-radius:4px">
+            <b style="color:#ffd48a">${_escH(i.issue)}</b>
+            <span class="muted">×${i.count}</span>
+            <div style="font-size:11.5px;color:#9fd2ff;margin-top:2px">→ ${_escH(i.advice)}</div>
+            ${i.bodies && i.bodies.length ? `<div class="muted" style="font-size:11px;
+                margin-top:2px">涉及：${_escH(i.bodies.slice(0,6).join('、'))}</div>` : ''}
+          </div>`).join('');
+        }
+        if(bodies.length){
+          html += '<div style="font-size:12px;margin-top:10px">需要处理的体：</div>';
+          html += bodies.slice(0, 8).map(b => `<div style="margin:4px 0;font-size:11.5px">
+            <span style="color:#ffd48a">${_escH(b.body)}</span>
+            <span class="muted">：${_escH((b.issues||[]).join('、'))}</span>
+            <div style="color:#7ee2a8">→ ${_escH(b.action)}</div></div>`).join('');
+        }
+        if(!html) html = '<div class="muted" style="font-size:12px">没有需要处理的体。</div>';
       }
-      if(bodies.length){
-        html += '<div style="font-size:12px;margin-top:10px">需要处理的体：</div>';
-        html += bodies.slice(0, 8).map(b => `<div style="margin:4px 0;font-size:11.5px">
-          <span style="color:#ffd48a">${b.body}</span>
-          <span class="muted">：${(b.issues||[]).join('、')}</span>
-          <div style="color:#7ee2a8">→ ${b.action}</div></div>`).join('');
-      }
-      if(!html) html = '<div class="muted" style="font-size:12px">没有需要处理的体。</div>';
       fnd.innerHTML = html;
     }
-    log(`网格消息分析：${r.total||0} 条，${(r.issues||[]).length} 类问题`);
-  }catch(e){ log('网格消息分析异常：' + e); }
+    log(`深度错误分析完成：${r.total||0} 条消息，定位 ${(r.root_causes||[]).length} 项根因`);
+  }catch(e){
+    if(box) box.textContent = '网格消息分析异常：' + e;
+    log('网格消息分析异常：' + e);
+  }finally{
+    if(btn) btn.disabled = false;
+  }
 }
 
 async function generateMesh(){
@@ -2271,11 +3286,19 @@ async function generateMesh(){
       const failed = (r.failed_bodies||[]).length;
       log(failed ? `⚠ 有 ${failed} 个体失败：${r.failed_bodies.map(b=>b.name).join('、')}` : '全部体网格成功');
       toast(`网格完成：${fmt(r.elements)} 单元 / ${fmt(r.nodes)} 节点`);
+      if(failed) switchMidTab('fail');
     }else{
       log('网格失败：' + (r.error||'')); toast('网格生成失败');
     }
   }catch(e){ log('网格异常：'+e); }
   setBusy(false); refresh(); loadFailed(); loadErrorLog(); analyzeMeshRun();
+  if(APP_MODE === 'tank'){
+    if($('chkAutoTankQual') && $('chkAutoTankQual').checked){
+      runTankQuality(true);
+    }else{
+      loadTankQuality();
+    }
+  }
 }
 
 async function applyBodyFix(i){
@@ -2363,6 +3386,7 @@ async function qualityReport(){
     if(r.ok){
       $('reportCard').hidden = false;
       $('reportText').value = r.report || '';
+      switchMidTab('rep');
       log('质量报告已生成：' + (r.report_path||''));
       toast('质量报告已生成');
     }else{ log('报告失败：' + (r.error||'')); }
@@ -2371,8 +3395,10 @@ async function qualityReport(){
 }
 
 async function failList(){
+  switchMidTab('fail');
   setBusy(true, '读取失败体清单');
   try{
+    await loadFailed();
     const st = await api('/api/status');
     if(st.ok){
       const f = st.failed_bodies || [];
@@ -2385,6 +3411,7 @@ async function failList(){
 }
 
 async function aiAnalyze(){
+  switchMidTab('ai');
   setBusy(true, 'AI 分析中');
   try{
     const quality = $('reportText').value || '';
@@ -2412,24 +3439,68 @@ async function aiAnalyze(){
   setBusy(false);
 }
 
+async function refreshGeometry(){
+  if(BUSY){ toast('正在忙，请等当前操作结束'); return; }
+  setBusy(true, '正在从 SpaceClaim / 源几何更新模型（Refresh Geometry）…');
+  try{
+    const r = await runOpAsync('refresh_geometry', {});
+    if(r && r.ok){
+      const rb = r.rebound || [];
+      const rbNote = rb.length ? `；已自动重绑 ${rb.length} 个控制项（${rb.map(x => x.name).join('、')}）` : '';
+      const msg = `更新模型完成（${r.seconds || 0}s）：体 ${r.bodies_before}→${r.bodies_after}，面 ${r.faces_before}→${r.faces_after}，分组 ${r.ns_before}→${r.ns_after}${r.unit_system ? '，单位 ' + r.unit_system : ''}${rbNote}`;
+      log('🔄 ' + msg);
+      toast(`模型已更新（面 ${r.faces_before}→${r.faces_after}${rb.length ? '，重绑 ' + rb.length + ' 项' : ''}）`);
+      await refresh(true);
+      if(APP_MODE === 'tank'){
+        loadNamedSelections();
+        loadTankQuality();
+      }
+      loadCategories();
+      loadFailed();
+    }else{
+      const err = (r && r.error) || '未知错误';
+      log('更新模型失败：' + err);
+      toast('更新模型失败：' + err);
+    }
+  }catch(e){
+    log('更新模型异常：' + e);
+    toast('更新模型异常');
+  }finally{
+    setBusy(false);
+  }
+}
+
 /* ---------------- 事件绑定 ---------------- */
 $('btnRefresh').onclick = refresh;
+const _btnRG = $('btnRefreshGeom'); if(_btnRG) _btnRG.onclick = refreshGeometry;
 $('btnStop').onclick = cancelOp;
-$('btnFavSave').onclick = saveFavorite;
-  const _kbBtn = $('btnKbCapture'); if(_kbBtn) _kbBtn.onclick = captureKb;
-$('btnMemSave').onclick = saveMemory;
-$('btnMemCapture').onclick = capturePlan;
+const _bfav = $('btnFavSave'); if(_bfav) _bfav.onclick = saveFavorite;
+const _kbBtn = $('btnKbCapture'); if(_kbBtn) _kbBtn.onclick = captureKb;
+const _bms = $('btnMemSave'); if(_bms) _bms.onclick = saveMemory;
+const _bmc = $('btnMemCapture'); if(_bmc) _bmc.onclick = capturePlan;
 $('btnScale').onclick = scaleAllSizes;
 $('btnApply').onclick = applyAll;
+['ElementSize','MinimumSize','DefeatureTolerance','CurvatureNormalAngle'].forEach(k => {
+  const el = $('s' + k);
+  if(el){
+    el.addEventListener('input', () => { _DIRTY_SETTINGS.add(k); _updateSettingsDirtyUI(); });
+    el.addEventListener('change', () => { _DIRTY_SETTINGS.add(k); _updateSettingsDirtyUI(); });
+  }
+});
+if($('sCaptureProximity')){
+  $('sCaptureProximity').addEventListener('change', () => {
+    _DIRTY_SETTINGS.add('CaptureProximity'); _updateSettingsDirtyUI();
+  });
+}
 const _bdc = $('btnDedupeCtl'); if(_bdc) _bdc.onclick = dedupeControls;
 $('btnMesh').onclick = generateMesh;
 $('btnFix').onclick = fixFailed;
 $('btnQuality').onclick = () => { window.open('/report', '_blank'); };
   const _bma = $('btnMeshAnalyze'); if(_bma) _bma.onclick = () => analyzeMeshRun();
 $('btnHoleQuality').onclick = runHoleQuality;
-$('btnScan').onclick = runScan;
-$('btnUngroup').onclick = ungroupAll;
-$('btnScanApply').onclick = applyScan;
+if($('btnScan')) $('btnScan').onclick = runScan;
+if($('btnUngroup')) $('btnUngroup').onclick = ungroupAll;
+if($('btnScanApply')) $('btnScanApply').onclick = applyScan;
 $('agentSel').onchange = (e) => {
     PICKED_PID = parseInt(e.target.value, 10) || null;
     const inst = INSTANCES.find(x => x.pid === PICKED_PID) || {};
@@ -2437,7 +3508,11 @@ $('agentSel').onchange = (e) => {
     if(btn) btn.textContent = inst.connected ? '切换' : '连接';
   };
   const _bc = $('btnConnect'); if(_bc) _bc.onclick = connectSelected;
-$('btnFailList').onclick = failList;
+const _bfl = $('btnFailList'); if(_bfl) _bfl.onclick = failList;
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 $('btnAI').onclick = aiAnalyze;
 $('btnScanCat').onclick = loadCategories;
 $('btnSuggest').onclick = () => applySuggestion('budget');
@@ -2479,20 +3554,19 @@ $('btnSaveLLM').onclick = async () => {
   loadKb();
   await loadConfig();
   await refresh();
-  if($('dot').className.indexOf('on') >= 0) await loadCategories();
+  if($('dot').className.indexOf('on') >= 0){
+    await loadCategories();
+    if(APP_MODE === 'tank'){ loadNamedSelections(); loadTankQuality(); }
+  }
   loadErrorLog();
   loadFailed();
-  loadMemory();
-  loadProject();
   loadAgents();
   loadExperience();
   log('MeshKit AI 已就绪。');
-  setInterval(refresh, 20000);
-  setInterval(loadProject, 30000);
-  setInterval(loadAgents, 10000);
-  setInterval(loadExperience, 30000);
-  // 错误日志只在生成网格后扫描一次，不做定时轮询
-  // 失败体只在生成网格 / 手动刷新时读取，不做定时轮询
+  // 忙碌时跳过低优先级轮询，避免排队拖慢 Mechanical
+  setInterval(() => { if(!BUSY) refresh(); }, 25000);
+  setInterval(() => { if(!BUSY) loadAgents(); }, 12000);
+  setInterval(() => { if(!BUSY) loadExperience(); }, 60000);
   // 深链：?mem=序号 自动展开该记忆的类别列表
   const mm2 = location.search.match(/[?&]mem=(\d+)/);
   if(mm2){

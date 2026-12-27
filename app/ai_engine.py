@@ -50,7 +50,8 @@ def _parse_mm(text):
     return val
 
 
-def run_rules(status: dict, budget_nodes: int = 7000000) -> list:
+def run_rules(status: dict, budget_nodes: int = 7000000,
+              mode: str = "container", tank_quality: dict = None) -> list:
     """返回诊断列表：[{id, level, title, detail, action}]"""
     out = []
     if not status or not status.get("ok"):
@@ -158,12 +159,64 @@ def run_rules(status: dict, budget_nodes: int = 7000000) -> list:
             "action": "调整到 2~60 mm；大件（块体）可到 60，薄片不低于 2",
         })
 
+    # 8) 单储罐流体域网格质量验收标准（倾斜率<0.97 / 正交性>0.01 / 长宽比<100）
+    if mode == "tank" and isinstance(tank_quality, dict):
+        els = int(_num((status or {}).get("elements")))
+        if els > 0:
+            overall = tank_quality.get("overall")
+            items = tank_quality.get("items") or []
+            if overall == "fail":
+                for it in items:
+                    if it.get("status") == "bad":
+                        out.append({
+                            "id": "tank_qual_" + str(it.get("metric") or "").lower().replace(" ", "_"),
+                            "level": "error",
+                            "title": "流体域质量未达标：%s（要求 %s）" % (it.get("label"), it.get("rule_text")),
+                            "detail": "实测最差值 = %s（平均 %s），超出储罐流体域验收标准。" % (
+                                it.get("value"), it.get("avg")),
+                            "action": it.get("advice") or "调整局部/全局网格尺寸，必要时回 SpaceClaim 优化流体域几何结构",
+                        })
+            elif overall == "pass":
+                warns = [it for it in items if it.get("status") == "warn"]
+                if warns:
+                    out.append({
+                        "id": "tank_qual_warn", "level": "warn",
+                        "title": "流体域质量已达标，但 %d 项偏近临界值" % len(warns),
+                        "detail": "；".join(
+                            "%s=%s（标准 %s）" % (w.get("label"), w.get("value"), w.get("rule_text"))
+                            for w in warns),
+                        "action": "建议对对应尖角/小孔/接口的 SpaceClaim 分组适当细化，留足安全裕度",
+                    })
+                else:
+                    out.append({
+                        "id": "tank_qual_pass", "level": "info",
+                        "title": "流体域三项质量指标全部达标",
+                        "detail": "网格倾斜率 < 0.97、正交性 > 0.01、长宽比 < 100 均通过验收。",
+                        "action": "可进入求解或按需检查局部加密区域",
+                    })
+            elif overall == "pending":
+                out.append({
+                    "id": "tank_qual_pending", "level": "info",
+                    "title": "尚未运行流体域质量验收",
+                    "detail": "网格已生成（%s 单元），但尚未评估倾斜率(<0.97)、正交性(>0.01)、长宽比(<100)。" % f"{els:,}",
+                    "action": "点击中间栏「流体域网格质量验收 → 一键验收」进行自动判定",
+                })
+
     return out
 
 
-def build_prompt(status: dict, findings: list, quality_text: str = "") -> str:
+def build_prompt(status: dict, findings: list, quality_text: str = "",
+                 mode: str = "container", tank_quality: dict = None) -> str:
+    if mode == "tank":
+        head_line = (
+            "你是 ANSYS Mechanical / Fluent 流体域网格专家。下面是单储罐流体域模型当前的网格状态与规则检查结果。\n"
+            "储罐流体域网格质量验收硬标准：网格倾斜率 Skewness < 0.97、正交性 Orthogonal Quality > 0.01、长宽比 Aspect Ratio < 100。"
+            "若不达标需优先调整 SpaceClaim 分组部位局部细化尺寸/全局尺寸/膨胀层，必要时调整流体域几何结构。"
+        )
+    else:
+        head_line = "你是 ANSYS Mechanical 网格专家。下面是集装箱模型当前的网格状态与规则检查结果。"
     lines = [
-        "你是 ANSYS Mechanical 网格专家。下面是集装箱模型当前的网格状态与规则检查结果。",
+        head_line,
         "请用中文给出：1) 一句话结论；2) 主要问题（按严重度排序）；3) 具体可执行的处理步骤（含建议尺寸数值）。",
         "不要重复罗列数据，直接给判断和动作。",
         "",
@@ -173,6 +226,9 @@ def build_prompt(status: dict, findings: list, quality_text: str = "") -> str:
         "## 规则检查结果",
         json.dumps(findings, ensure_ascii=False, indent=1)[:4000],
     ]
+    if mode == "tank" and isinstance(tank_quality, dict):
+        lines += ["", "## 储罐流体域质量验收结果",
+                  json.dumps(tank_quality, ensure_ascii=False, indent=1)[:3000]]
     if quality_text:
         lines += ["", "## 质量报告", quality_text[:4000]]
     return "\n".join(lines)
@@ -190,12 +246,16 @@ def call_llm(prompt: str, api_key: str, model: str = "deepseek-chat",
         "max_tokens": 1200,
     }).encode("utf-8")
 
+    _u = (base_url or "https://api.deepseek.com").strip().rstrip("/")
+    if not _u.endswith("/chat/completions"):
+        _u = _u + "/chat/completions"
+    _k = (api_key or "").strip() or ("ollama" if ("127.0.0.1" in _u or "localhost" in _u) else "")
     req = urllib.request.Request(
-        base_url.rstrip("/") + "/chat/completions",
+        _u,
         data=body,
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + api_key,
+            "Authorization": "Bearer " + _k,
         },
         method="POST",
     )
@@ -222,9 +282,11 @@ def load_config(app_dir: str) -> dict:
     return cfg
 
 
-def analyze(status: dict, quality_text: str = "", app_dir: str = ".") -> dict:
+def analyze(status: dict, quality_text: str = "", app_dir: str = ".",
+            mode: str = "container", tank_quality: dict = None) -> dict:
     cfg = load_config(app_dir)
-    findings = run_rules(status, int(cfg.get("budget_nodes", 7000000)))
+    findings = run_rules(status, int(cfg.get("budget_nodes", 7000000)),
+                         mode=mode, tank_quality=tank_quality)
     result = {
         "findings": findings,
         "summary": summarize(findings, status),
@@ -235,7 +297,8 @@ def analyze(status: dict, quality_text: str = "", app_dir: str = ".") -> dict:
     if key:
         try:
             result["llm"] = call_llm(
-                build_prompt(status, findings, quality_text),
+                build_prompt(status, findings, quality_text,
+                             mode=mode, tank_quality=tank_quality),
                 api_key=key,
                 model=(cfg["llm"].get("model") or "deepseek-chat"),
                 base_url=(cfg["llm"].get("base_url") or "https://api.deepseek.com"),

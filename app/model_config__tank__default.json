@@ -1,0 +1,93 @@
+{
+  "sizes": {
+    "流体域": 20,
+    "储罐主体": 30,
+    "薄壁件": 20,
+    "接管/法兰": 15,
+    "支座/鞍座": 25,
+    "其他": 30
+  },
+  "methods": {
+    "流体域": "Automatic",
+    "储罐主体": "Automatic",
+    "薄壁件": "Automatic",
+    "接管/法兰": "Automatic",
+    "支座/鞍座": "Automatic",
+    "其他": "Automatic"
+  },
+  "settings": {
+    "ElementSize": 20.0,
+    "MinimumSize": 3.0,
+    "DefeatureTolerance": 1.0,
+    "CurvatureNormalAngle": 12.0,
+    "CaptureCurvature": true,
+    "CaptureProximity": false
+  },
+  "advanced": {},
+  "ns_sizes": {
+    "small_holes": 3.5,
+    "front_ports": 8.0,
+    "inlet": 5.0,
+    "outlet": 5.0,
+    "pipe_inner_wall": 10.0,
+    "pipe_outer_wall": 10.0,
+    "fluid_outer_wall": 20.0
+  },
+  "ns_inflations": {
+    "fluid_outer_wall": 5
+  },
+  "ns_inf_details": {
+    "fluid_outer_wall": {
+      "option": 1,
+      "first_layer_mm": 6.26,
+      "growth_rate": 1.2
+    }
+  },
+  "ns_curvatures": {
+    "inlet": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    },
+    "outlet": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    },
+    "small_holes": {
+      "enabled": true,
+      "angle": 12.0,
+      "min_mm": null
+    },
+    "front_ports": {
+      "enabled": true,
+      "angle": 12.0,
+      "min_mm": null
+    },
+    "pipe_inner_wall": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    },
+    "pipe_outer_wall": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    },
+    "fluid_outer_wall": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    },
+    "ERR_DIAG_1": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    },
+    "ERR_DIAG_FACES": {
+      "enabled": false,
+      "angle": null,
+      "min_mm": null
+    }
+  }
+}

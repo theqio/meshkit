@@ -1,0 +1,1445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshKit AI · 7 截图分析与精简报告</title>
+<style>
+  :root{
+    --bg:#f5f6fa; --panel:#ffffff; --panel2:#f8fafc; --line:rgba(15,23,42,.10);
+    --fg:#0f172a; --muted:#64748b; --accent:#007aff; --ok:#16a34a;
+    --warn:#d97706; --err:#dc2626;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:13.5px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:10px 18px;min-height:54px;
+         background:#141b24;border-bottom:1px solid #27313f;flex-wrap:wrap;
+         position:sticky;top:0;z-index:30}
+  header h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.3px;color:#e6edf3;
+            white-space:nowrap;line-height:1.2}
+  .mk-nav{display:inline-flex;align-items:center;gap:2px;background:#0b1017;
+          border:1px solid #27313f;border-radius:9px;padding:3px;flex-shrink:0}
+  .mk-nav a{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:6px;
+            font-size:12.8px;font-weight:500;line-height:1.2;color:#8b98a8;text-decoration:none;
+            white-space:nowrap;transition:background .15s,color .15s}
+  .mk-nav a:hover{color:#e6edf3;background:rgba(255,255,255,.05)}
+  .mk-nav a.active{background:#2f81f7;color:#fff;font-weight:600;box-shadow:0 1px 6px rgba(47,129,247,.35)}
+  .mk-nav .nav-step{display:inline-flex;align-items:center;justify-content:center;
+                    width:16px;height:16px;border-radius:50%;font-size:10.5px;font-weight:700;
+                    background:rgba(139,152,168,.18);color:inherit}
+  .mk-nav a.active .nav-step{background:rgba(255,255,255,.22);color:#fff}
+  .spacer{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#6b7280;margin-right:4px}
+  .dot.on{background:#2ea043;box-shadow:0 0 8px #2ea043}
+  .dot.warn{background:#d29922;box-shadow:0 0 8px #d29922}
+  .dot.err{background:#f85149}
+  .pill{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);
+        color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .btn{background:#fff;color:#1e293b;border:1px solid #cbd5e1;
+       padding:6px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:inherit;font-weight:600;
+       transition:all .14s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .btn:hover:not(:disabled){background:#f1f5f9;border-color:#94a3b8}
+  .btn:disabled{opacity:.48;cursor:not-allowed}
+  .btn.primary{background:#007aff;border-color:#007aff;color:#fff}
+  .btn.primary:hover:not(:disabled){background:#0066d6}
+  .btn.ok{background:#ecfdf5;border-color:#86efac;color:#047857}
+  .btn.warn{background:#fffbeb;border-color:#fcd34d;color:#b45309}
+  .btn.sm{padding:4px 9px;font-size:11.5px;border-radius:6px}
+  .muted{color:var(--muted);font-size:12px}
+  input[type=text],input[type=number],select,textarea{
+    background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:7px;
+    padding:5px 9px;font-size:12.5px;font-family:inherit;outline:none
+  }
+  input:focus,select:focus,textarea:focus{border-color:#007aff;box-shadow:0 0 0 2px rgba(0,122,255,.12)}
+
+  main{max-width:1680px;margin:0 auto;padding:14px 18px 86px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 16px;margin-bottom:12px}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;
+           padding-bottom:8px;border-bottom:1px solid rgba(15,23,42,.08);flex-wrap:wrap}
+  .card-title{font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px}
+
+  /* 双引擎切换条 */
+  .engine-switch{display:inline-flex;gap:4px;padding:4px;border-radius:11px;background:#e2e8f0;margin-bottom:12px}
+  .eng-btn{padding:7px 18px;border-radius:8px;border:none;background:transparent;color:#334155;
+           font-weight:700;font-size:13px;cursor:pointer;transition:all .14s;font-family:inherit}
+  .eng-btn:hover{color:#0f172a}
+  .eng-btn.active{background:#ffffff;color:#0066d6;box-shadow:0 2px 8px rgba(15,23,42,.10)}
+
+  /* 多实例条 */
+  .inst-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:9px}
+  .inst-card{border:1px solid rgba(15,23,42,.12);border-radius:9px;padding:9px 11px;cursor:pointer;
+             background:#f8fafc;transition:all .14s}
+  .inst-card:hover{border-color:#60a5fa;transform:translateY(-1px)}
+  .inst-card.selected{border:2px solid #007aff;background:#eff6ff;box-shadow:0 2px 12px rgba(0,122,255,.14)}
+  .inst-card.solving{border-color:#f59e0b;background:#fffbeb}
+  .inst-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px}
+  .inst-proj{font-weight:700;font-size:13.5px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .inst-meta{font-size:11.5px;color:#475569;display:flex;gap:8px;flex-wrap:wrap}
+  .inst-wdir{font-size:11px;color:#64748b;font-family:Consolas,monospace;margin-top:3px;
+             overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* 动态许用应力联动栏 */
+  .allow-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 14px;
+             background:linear-gradient(90deg,#eff6ff 0%,#f8fafc 100%);
+             border:1px solid #bfdbfe;border-radius:10px;margin-bottom:12px}
+  .allow-badge{padding:5px 12px;border-radius:8px;background:#007aff;color:#fff;font-weight:700;font-size:13.5px;
+               box-shadow:0 2px 8px rgba(0,122,255,.25)}
+  .field{display:inline-flex;align-items:center;gap:5px;font-size:12.5px}
+  .field label{color:#334155;font-weight:600;white-space:nowrap}
+
+  /* 标签页 */
+  .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .tab-btn{padding:8px 16px;border-radius:9px;border:1px solid rgba(15,23,42,.12);background:#fff;
+           color:#334155;font-weight:600;font-size:13px;cursor:pointer;transition:all .14s}
+  .tab-btn:hover{border-color:#93c5fd;color:#0066d6;background:#eff6ff}
+  .tab-btn.active{background:#007aff;border-color:#007aff;color:#fff;box-shadow:0 3px 10px rgba(0,122,255,.26)}
+  .tab-pane{display:none}
+  .tab-pane.active{display:block}
+
+  /* 章节与章内截图卡片 */
+  .ch-card{background:#ffffff;border:1px solid rgba(15,23,42,.12);border-radius:10px;padding:10px 12px;
+           box-shadow:0 1px 4px rgba(15,23,42,.04)}
+  .ch-shot-box{margin-top:8px;padding:8px 10px;border-radius:8px;background:#f8fbff;border:1px dashed #93c5fd}
+  .ch-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}
+  .ch-thumb{width:190px;border:1px solid rgba(15,23,42,.12);border-radius:8px;overflow:hidden;background:#fff;position:relative}
+  .ch-thumb img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;cursor:zoom-in;background:#0f172a}
+  .ch-thumb .ct-cap{padding:4px 6px;font-size:11px;color:#1e293b;line-height:1.3}
+  .ch-thumb .ct-reason{font-size:10.5px;color:#0f4c81;padding:0 6px 5px;line-height:1.25}
+  .ch-thumb .ct-del{position:absolute;top:4px;right:4px;border:none;border-radius:999px;width:20px;height:20px;
+                    background:rgba(15,23,42,.72);color:#fff;cursor:pointer;font-size:11px;line-height:20px;text-align:center}
+
+  .chk-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;
+            background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;cursor:pointer}
+  .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;margin-top:10px}
+  .shot-card{border:1px solid rgba(15,23,42,.10);border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+  .shot-card img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#0f172a;cursor:zoom-in;display:block}
+  .shot-info{padding:8px 10px;display:flex;flex-direction:column;gap:3px}
+  .shot-title{font-size:12.5px;font-weight:700;color:#0f172a}
+  .shot-meta{font-size:11px;color:#64748b;display:flex;justify-content:space-between;align-items:center}
+
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:middle}
+  th{background:#f1f5f9;font-weight:700;font-size:11.5px;color:#334155;position:sticky;top:0;z-index:2}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .tbl-wrap{max-height:360px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
+  .tag{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap;margin-right:3px}
+  .tag.ok{background:#dcfce7;color:#166534}
+  .tag.err{background:#fee2e2;color:#b91c1c}
+  .tag.warn{background:#fef3c7;color:#92400e}
+  .tag.info{background:#dbeafe;color:#1d4ed8}
+
+  .audit-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+  .audit-item{padding:8px 11px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;font-size:12px}
+  .audit-item.pass{border-color:#86efac;background:#f0fdf4;color:#14532d}
+  .audit-item.fail{border-color:#fca5a5;background:#fef2f2;color:#7f1d1d}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:1020px){.grid2{grid-template-columns:1fr}}
+
+  #lightbox{position:fixed;inset:0;background:rgba(15,23,42,.82);z-index:9980;
+            display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:24px}
+  #lightbox.show{display:flex}
+  #lightbox img{max-width:94vw;max-height:84vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  #lightbox .lb-cap{color:#f8fafc;font-size:14px;font-weight:600}
+
+  #toast{position:fixed;right:20px;bottom:78px;background:#007aff;color:#fff;padding:9px 15px;
+         border-radius:9px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.22);
+         opacity:0;pointer-events:none;transition:opacity .2s;z-index:999}
+  #toast.show{opacity:1}
+</style>
+<link rel="stylesheet" href="/static/meshkit-theme.css?v=macos4">
+<script src="/static/mk-icons.js?v=3" defer></script>
+<script src="/static/ai-bridge.js?v=macos2" defer></script>
+<script src="/static/ai-float.js?v=4" defer></script>
+</head>
+<body>
+
+<header>
+  <h1>MeshKit AI</h1>
+  <nav class="mk-nav" aria-label="模块切换">
+    <a href="/scdm"><span class="nav-step">1</span>模型体检</a>
+    <a href="/organize"><span class="nav-step">2</span>重命名分组</a>
+    <a href="/contacts"><span class="nav-step">3</span>接触关系</a>
+    <a href="/"><span class="nav-step">4</span>网格划分</a>
+    <a href="/solve"><span class="nav-step">5</span>求解监控</a>
+    <a href="/fluent"><span class="nav-step">6</span>Fluent 设置</a>
+    <a href="/report" class="active"><span class="nav-step">7</span>截图报告</a>
+  </nav>
+  <span class="pill" id="activeInstPill"><span class="dot" id="instDot"></span><span id="instTxt">未绑定 Mechanical 实例</span></span>
+  <span class="spacer"></span>
+  <button class="btn sm" onclick="refreshInstances(true)"><span data-ico="refresh"></span>刷新多实例</button>
+  <span class="pill" id="verTag">v—</span>
+</header>
+
+<main>
+  <!-- 顶层求解器模式切换：Mechanical 与 Fluent 共用报告与方案记忆 -->
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+    <div class="engine-switch" role="tablist" aria-label="仿真求解器模式">
+      <button type="button" class="eng-btn active" id="engBtnMech" onclick="switchSolverEngine('mechanical')"><span data-ico="wrench"></span>ANSYS Mechanical（结构 / 热 / 模态）</button>
+      <button type="button" class="eng-btn" id="engBtnFluent" onclick="switchSolverEngine('fluent')"><span data-ico="shell"></span>ANSYS Fluent（流体 / 组分 / 传热）</button>
+    </div>
+    <span class="muted">按章自定义截图描述 → AI 自动选最清晰视角与剖切 → AI 深度分析一键出 Word 报告</span>
+  </div>
+
+  <!-- Mechanical 多实例选择栏 -->
+  <section class="card" id="mechInstCard" style="padding:10px 14px">
+    <div class="card-hd" style="margin-bottom:6px;padding-bottom:6px">
+      <div class="card-title"><span data-ico="target"></span>目标 Mechanical 实例（显式绑定 PID，支持多工况汇总成一份报告）</div>
+      <span class="muted" id="instSummaryTxt">正在扫描存活 Mechanical 窗口…</span>
+    </div>
+    <div class="inst-strip" id="instStrip">
+      <div class="muted" style="padding:8px">正在获取 Mechanical 实例列表…</div>
+    </div>
+  </section>
+
+  <!-- Fluent 实时连接状态栏 -->
+  <section class="card" id="fluentInstCard" style="display:none;padding:10px 14px">
+    <div class="card-hd" style="margin-bottom:6px;padding-bottom:6px">
+      <div class="card-title"><span data-ico="shell"></span>ANSYS Fluent 实时桥接状态（自动读取边界区、监测截面与求解数据）</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm" onclick="refreshFluentStatus()"><span data-ico="refresh"></span>刷新 Fluent 状态</button>
+        <button class="btn sm" id="btnCopyFlCmd" style="display:none" onclick="copyFluentConnectCmd()"><span data-ico="list"></span>复制 Fluent 连接命令</button>
+      </div>
+    </div>
+    <div id="fluentStatusBody" class="muted" style="padding:4px 0">正在探测在线 Fluent 桥接…</div>
+  </section>
+
+  <!-- 方案记忆库 & 自定义总体要求（Mechanical / Fluent 共用） -->
+  <section class="card" style="padding:11px 15px;border-color:#bfdbfe;background:linear-gradient(180deg,#ffffff 0%,#f8fbff 100%)">
+    <div class="card-hd" style="margin-bottom:8px;padding-bottom:7px">
+      <div class="card-title"><span data-ico="sparkle"></span>工况方案记忆库 &amp; 总体分析要求（相似工况自动推荐并仿照执行）</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="tag info" id="detectedLoadsBadge">载荷探测中…</span>
+        <button class="btn sm ok" onclick="saveSchemeMemory(false)"><span data-ico="save"></span>保存当前方案记忆</button>
+        <button class="btn sm primary" onclick="saveSchemeMemory(true)"><span data-ico="plus"></span>另存为新方案</button>
+        <button class="btn sm" id="btnDelScheme" onclick="deleteCurrentScheme()"><span data-ico="trash"></span>删除</button>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <span class="field">
+        <label>已存方案</label>
+        <select id="schemeSelect" style="min-width:270px" onchange="onSelectScheme()"></select>
+      </span>
+      <span class="field">
+        <label>方案名称</label>
+        <input type="text" id="schemeNameInp" placeholder="如：吊装校核 / 海运多工况 / Fluent死区分析" style="width:230px">
+      </span>
+      <span class="muted" id="schemeMatchHint" style="flex:1"></span>
+    </div>
+
+    <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+      <div style="flex:1;min-width:300px">
+        <textarea id="userReqInp" rows="2" style="width:100%;resize:vertical" placeholder="写下你对本次报告的总体要求（例如：面向领导审阅精简四章、严守四不做；或本次为吊装工况安全系数 1.5、重点分析吊耳焊缝…）"></textarea>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px">
+        <button class="btn sm" onclick="askAiWithRequirements()"><span data-ico="chat"></span>交给悬浮 AI 讨论</button>
+        <button class="btn sm warn" id="btnApplyRec" style="display:none" onclick="applyRecommendedScheme()"><span data-ico="zap"></span>套用推荐方案</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MECHANICAL 工作区（生成报告放到第一！） ==================== -->
+  <div id="mechWorkspace">
+    <!-- 动态材料与许用应力联动栏 -->
+    <div class="allow-bar">
+      <span style="font-weight:700;color:#1e3a8a"><span data-ico="scale"></span>材料与许用应力基准（随材料与安全系数动态变化）</span>
+      <span class="field">
+        <label>材料预设</label>
+        <select id="matPreset" onchange="onMaterialPresetChange()">
+          <option value="Q235|235">Q235（屈服 235 MPa）</option>
+          <option value="Q345|345">Q345（屈服 345 MPa）</option>
+          <option value="Q355|355">Q355（屈服 355 MPa）</option>
+          <option value="Structural Steel|250">Structural Steel（屈服 250 MPa）</option>
+          <option value="304不锈钢|205">304 不锈钢（屈服 205 MPa）</option>
+          <option value="316L不锈钢|170">316L 不锈钢（屈服 170 MPa）</option>
+          <option value="6061-T6铝合金|276">6061-T6 铝合金（屈服 276 MPa）</option>
+          <option value="custom|">自定义材料…</option>
+        </select>
+      </span>
+      <span class="field"><label>材料名</label><input type="text" id="matName" value="Q235" style="width:104px" oninput="recalcAllowable()"></span>
+      <span class="field"><label>屈服(MPa)</label><input type="number" id="yieldMpa" value="235" step="5" min="10" style="width:76px" oninput="recalcAllowable()"></span>
+      <span class="field"><label>安全系数</label><input type="number" id="safetyFactor" value="1.25" step="0.05" min="1.0" style="width:68px" oninput="recalcAllowable()"></span>
+      <span class="allow-badge" id="allowBadge">许用应力 = 188 MPa</span>
+      <button class="btn sm" onclick="syncMaterialFromInstance(false)"><span data-ico="magnet"></span>读取模型材料</button>
+    </div>
+
+    <!-- 仅保留 2 个清晰页签：1. AI 生成报告（默认首屏） | 2. 红区 3D 取点复核包 -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="word" onclick="switchTab('word')"><span data-ico="edit"></span>1. AI 生成报告（含每章自定义截图）</button>
+      <button class="tab-btn" data-tab="redzones" onclick="switchTab('redzones')"><span data-ico="target"></span>2. 红区自动取点与 3D 标注（独立复核包）</button>
+    </div>
+
+    <!-- ==================== TAB 1（首屏）：AI 生成报告 + 每章自定义截图 ==================== -->
+    <div class="tab-pane active" id="pane-word">
+      <section class="card">
+        <div class="card-hd">
+          <div class="card-title"><span data-ico="edit"></span>AI 分析与精简 Word 报告工作台（每章按需描述截图 · 保留默认四章模板 · 支持自由增删章节）</div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+            <button class="btn sm" id="btnExtractShell" onclick="extractPureSteelShell()" title="若模型有储罐包钢壳体，一键提取 578 面纯钢壳等效应力"><span data-ico="bricks"></span>提取纯钢壳应力</button>
+            <button class="btn sm ok" onclick="addCurrentInstanceToBasket()"><span data-ico="plus"></span>导入当前工况</button>
+            <button class="btn sm" onclick="importAllInstancesToBasket()"><span data-ico="download"></span>导入全部实例</button>
+            <select id="mechAiTarget" style="padding:4px 8px;font-size:12px" title="选择负责智能截云图与撰写报告的免 Key AI">
+              <option value="auto">自动选在线直连 AI（推荐）</option>
+              <option value="deepseek_harness">DeepSeek Harness（插件直连）</option>
+              <option value="antigravity">Antigravity（直连）</option>
+              <option value="codex">Codex</option>
+            </select>
+            <button class="btn primary" id="btnGenWord" onclick="generateWordReportWithAI()"><span data-ico="sparkle"></span>一键 AI 截云图并生成报告</button>
+            <button class="btn sm" id="btnGenWordLocal" onclick="generateWordReportLocal()"><span data-ico="zap"></span>仅本地模板速出</button>
+          </div>
+        </div>
+
+        <!-- 报告基础信息 -->
+        <div class="grid2" style="margin-bottom:10px">
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <span class="field"><label style="width:72px">表格模板</label>
+              <select id="repMode" style="flex:1">
+                <option value="universal">通用结构仿真（自适应任意载荷·校核表）</option>
+                <option value="marine_tank">海运储罐多工况（6 列专用汇总表）</option>
+              </select>
+            </span>
+            <span class="field"><label style="width:72px">项目名称</label><input type="text" id="repProjName" value="结构仿真模型" style="flex:1"></span>
+            <span class="field"><label style="width:72px">标题模板</label><input type="text" id="repTitleTpl" value="{project}结构强度及位移仿真分析报告" style="flex:1"></span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;gap:10px">
+              <span class="field" style="flex:1"><label>总节点数</label><input type="number" id="repNodes" placeholder="自动读取" style="width:100%"></span>
+              <span class="field" style="flex:1"><label>总单元数</label><input type="number" id="repElems" placeholder="自动读取" style="width:100%"></span>
+            </div>
+            <label class="chk-pill" style="align-self:flex-start"><input type="checkbox" id="chkAutoCaptureMech" checked> 生成报告前，自动让 AI 为下方填了「截图需求」但尚未拍图的章节先截 1600×900 高清云图</label>
+            <span class="muted">提示：每章都可以单独点「AI 按描述截本章图」先预览满意，再一键让 AI 分析出 Word 报告。</span>
+          </div>
+        </div>
+
+        <!-- 报告章节大纲 + 每章独立自定义截图区 -->
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 8px">
+          <b style="font-size:13.5px;color:#0f172a"><span data-ico="docs"></span>报告章节与每章截图需求（默认已预置精简四章模板，可自由改标题、改章数、写每章想要的截图）</b>
+          <span class="spacer"></span>
+          <button class="btn sm" onclick="loadPresetOutline('mechanical','marine')"><span data-ico="list"></span>载入海运储罐精简四章</button>
+          <button class="btn sm" onclick="loadPresetOutline('mechanical','universal')"><span data-ico="list"></span>载入通用静力四章</button>
+          <button class="btn sm ok" onclick="addCustomChapter('mechanical')"><span data-ico="plus"></span>新增一章</button>
+        </div>
+        <div id="mechChaptersList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px"></div>
+
+        <!-- 工况汇总篮子 -->
+        <div class="card-title" style="font-size:13px;margin:6px 0"><span data-ico="chart"></span>参与分析的工况指标篮子（自动汇总进 6 列对比表，供 AI 精确引用数据）</div>
+        <div class="tbl-wrap" style="margin-bottom:12px">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:140px">工况名称（加速度/载荷）</th>
+                <th style="width:130px">受力/惯性力方向</th>
+                <th style="width:110px">整体最大位移(mm)</th>
+                <th style="width:100px">最大位移部位</th>
+                <th style="width:110px">关键/钢壳位移(mm)</th>
+                <th style="width:115px">关键/纯钢壳应力(MPa)</th>
+                <th style="width:100px">PE/次级应力(MPa)</th>
+                <th style="width:55px">奇异*</th>
+                <th style="width:55px">操作</th>
+              </tr>
+            </thead>
+            <tbody id="caseBasketBody">
+              <tr><td colspan="9" class="muted" style="text-align:center;padding:12px">正在自动读取当前实例或点击上方「导入当前工况」</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="wordResultBox"></div>
+      </section>
+    </div>
+
+    <!-- ==================== TAB 2：红区自动取点与 3D 标注（独立复核包） ==================== -->
+    <div class="tab-pane" id="pane-redzones">
+      <section class="card">
+        <div class="card-hd">
+          <div class="card-title"><span data-ico="target"></span>超许用红区自动取点 &amp; 3D 标号导出（独立复核文件夹，不塞入精简领导主报告）</div>
+          <button class="btn primary" id="btnRunRedZones" onclick="runRedZones()"><span data-ico="target"></span>一键提取红区并生成图文对照包</button>
+        </div>
+
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <span class="field">
+            <label>目标应力结果</label>
+            <select id="rzTargetResult" style="min-width:210px"><option value="">自动匹配（优先方案指定/纯钢壳/整体应力）</option></select>
+          </span>
+          <span class="field"><label>3D NMS 最小点距(mm)</label><input type="number" id="rzMinDist" value="185" step="10" min="30" style="width:74px"></span>
+          <span class="field"><label>底部阈值(mm)</label><input type="number" id="rzBottomThresh" value="130" step="10" min="10" style="width:70px"></span>
+          <span class="field"><label>外部上限</label><input type="number" id="rzMaxExt" value="16" min="1" max="40" style="width:58px"></span>
+          <span class="field"><label>内部上限</label><input type="number" id="rzMaxInt" value="12" min="1" max="40" style="width:58px"></span>
+          <label class="chk-pill"><input type="checkbox" id="rzExportImgs" checked> 导出 P1~Pn 3D 标号图</label>
+          <label class="chk-pill"><input type="checkbox" id="rzExportPkg" checked> 生成图文对照 Word + CSV</label>
+        </div>
+
+        <div id="rzSummaryBox" class="muted" style="margin-bottom:8px">当前判定阈值联动顶部「许用应力」。提取结果将保存至独立文件夹 <code>reports/red_zones_*</code>。</div>
+        <div id="rzDownloads" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+        <div class="gallery" id="rzGallery" style="margin-bottom:12px"></div>
+        <div class="tbl-wrap" id="rzTableBox">
+          <div class="muted" style="padding:14px;text-align:center">点击「一键提取红区并生成图文对照包」查看 P1~Pn 热点明细表</div>
+        </div>
+      </section>
+    </div>
+  </div><!-- /#mechWorkspace -->
+
+  <!-- ==================== FLUENT 工作区（直接进入报告与每章截图工作台！） ==================== -->
+  <div id="fluentWorkspace" style="display:none">
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span data-ico="shell"></span>Fluent AI 分析与精简 Word 报告工作台（每章自定义所需截面/云图描述）</div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm ok" onclick="queryAndAddFluentCase()"><span data-ico="magnet"></span>提取在线 Fluent 指标入篮</button>
+          <button class="btn sm" onclick="addManualFluentRow()"><span data-ico="plus"></span>手动新增工况行</button>
+          <select id="flAiTarget" style="padding:4px 8px;font-size:12px">
+            <option value="auto">自动选在线直连 AI（推荐）</option>
+            <option value="deepseek_harness">DeepSeek Harness（插件直连）</option>
+            <option value="antigravity">Antigravity（直连）</option>
+            <option value="codex">Codex</option>
+          </select>
+          <button class="btn primary" id="btnGenFlWord" onclick="generateFluentWordWithAI()"><span data-ico="sparkle"></span>一键 AI 截云图并生成 Fluent 报告</button>
+          <button class="btn sm" id="btnGenFlWordLocal" onclick="generateFluentWordLocal()"><span data-ico="zap"></span>仅本地模板速出</button>
+        </div>
+      </div>
+
+      <div class="grid2" style="margin-bottom:10px">
+        <div style="display:flex;flex-direction:column;gap:7px">
+          <span class="field"><label style="width:76px">项目名称</label><input type="text" id="flRepProjName" value="储罐流体域" style="flex:1"></span>
+          <span class="field"><label style="width:76px">标题模板</label><input type="text" id="flRepTitleTpl" value="{project}Fluent 流体仿真分析报告" style="flex:1"></span>
+          <span class="field"><label style="width:76px">常用截面</label><input type="text" id="flSurfacesInp" value="plane_xy_io, plane_z_01, plane_z_02" placeholder="如 plane_xy_io, plane_z_01" style="flex:1"></span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:7px">
+          <div style="display:flex;gap:8px">
+            <span class="field" style="flex:1"><label>进口区名</label><input type="text" id="flInletInp" value="inlet" style="width:100%"></span>
+            <span class="field" style="flex:1"><label>组分变量</label><input type="text" id="flSpeciesInp" value="v5" style="width:100%"></span>
+          </div>
+          <span class="field"><label style="width:76px">湍流/介质</label><input type="text" id="flRepTurb" value="SST k-omega · 压力基求解器 · 电解液组分输运" style="flex:1"></span>
+          <label class="chk-pill" style="align-self:flex-start"><input type="checkbox" id="chkAutoCaptureFl" checked> 生成报告前，自动让 AI 按各章「截图需求」先从 Fluent 截 1600×900 高清图</label>
+        </div>
+      </div>
+      <div id="flSurfaceChips" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px"></div>
+
+      <!-- Fluent 章节大纲 + 每章自定义截图 -->
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0">
+        <b style="font-size:13.5px;color:#0f172a"><span data-ico="docs"></span>Fluent 报告章节与每章截图需求（每章可描述想看的截面/速度/压力/组分/流线）</b>
+        <span class="spacer"></span>
+        <button class="btn sm" onclick="loadPresetOutline('fluent','tank')"><span data-ico="list"></span>载入储罐流场四章模板</button>
+        <button class="btn sm" onclick="loadPresetOutline('fluent','general')"><span data-ico="list"></span>载入通用流体四章模板</button>
+        <button class="btn sm ok" onclick="addCustomChapter('fluent')"><span data-ico="plus"></span>新增一章</button>
+      </div>
+      <div id="flChaptersList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px"></div>
+
+      <!-- Fluent 工况篮子 -->
+      <div class="card-title" style="font-size:13px;margin:6px 0"><span data-ico="chart"></span>Fluent 流场核心指标篮子（自动生成 6 列汇总表）</div>
+      <div class="tbl-wrap" style="margin-bottom:12px">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:150px">工况/方案名称</th>
+              <th style="width:130px">进口流速/流量</th>
+              <th style="width:110px">进出口压降(Pa)</th>
+              <th style="width:110px">最大流速(m/s)</th>
+              <th style="width:130px">出口组分/温度</th>
+              <th style="width:140px">流场评估结论</th>
+              <th style="width:55px">操作</th>
+            </tr>
+          </thead>
+          <tbody id="flBasketBody">
+            <tr><td colspan="7" class="muted" style="text-align:center;padding:12px">暂无 Fluent 工况：点「提取在线 Fluent 指标入篮」或「手动新增工况行」</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div id="flWordResultBox"></div>
+    </section>
+  </div>
+
+  <!-- 历史导出文件面板 -->
+  <section class="card">
+    <div class="card-hd">
+      <div class="card-title"><span data-ico="folder"></span>已生成的报告与云图文件（<code>reports/</code>）</div>
+      <button class="btn sm" onclick="loadHistoryFiles()"><span data-ico="refresh"></span>刷新文件列表</button>
+    </div>
+    <div class="tbl-wrap" style="max-height:220px" id="historyFilesBox">
+      <div class="muted" style="padding:10px;text-align:center">正在加载…</div>
+    </div>
+  </section>
+</main>
+
+<div id="lightbox" onclick="this.classList.remove('show')">
+  <img id="lbImg" src="" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function toast(msg, ms=3400){
+  const el = $('toast'); if(!el) return;
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+  return await r.json();
+}
+
+/* ==================== 全局状态 ==================== */
+let INSTANCES = [];
+let ACTIVE_PID = null;
+window.ACTIVE_INST = null;
+window.REPORT_STATE = { solver_engine: 'mechanical', allowable_mpa: 188, material_name: 'Q235', yield_mpa: 235, safety_factor: 1.25, cases: [], last_red_zones: null };
+let CASE_BASKET = [];
+let SCHEMES = [];
+let SOLVER_ENGINE = 'mechanical';
+let ACTIVE_SCHEME_ID = 'general_static';
+let ACTIVE_SCHEME_BY_ENG = { mechanical: 'general_static', fluent: 'fluent_tank_cfd' };
+let RECOMMENDED_SCHEME = null;
+let CURRENT_SUMMARY = null;
+let FLUENT_STATUS = null;
+let FLUENT_BASKET = [];
+let MECH_CHAPTERS = [];
+let FL_CHAPTERS = [];
+
+/* ==================== 默认四章模板（完整保留用户原模板 + 每章预置智能截图描述） ==================== */
+function _presetChapters(eng, style){
+  if(eng === 'fluent'){
+    if(style === 'tank'){
+      return [
+        { title: '1. 计算对象与流体域模型', attach: 'none', max_shots: 1,
+          content: '提取储罐内部完整流体域并保留进出口接管与底部布管结构，合理加密近壁边界层与监测截面网格。',
+          shot_desc: '截取流体域整体等轴测网格模型，展示进出口接管与整体流道形状。', images: [] },
+        { title: '2. 求解模型与边界条件设置', attach: 'none', max_shots: 0,
+          content: '- 压力基求解器，SST k-omega 湍流模型，开启电解液 V5+/V4+ 组分输运与 -Z 重力。\n- 进口采用速度/流量入口，出口采用压力出口，其余壁面为无滑移条件。',
+          shot_desc: '', images: [] },
+        { title: '3. 流场结果与死区截面分析', attach: 'none', max_shots: 3,
+          content: '重点分析进出口中心 XY 截面与各等分高度 Z 截面的速度场、静压梯度、低速死区分布及 V5+ 组分均匀性。',
+          shot_desc: '截取进出口中心 XY 截面速度云图、静压分布云图、V5+ 组分浓度云图与进口三维流线图。', images: [] },
+        { title: '4. 核心流体指标汇总与结论', attach: 'summary_table', max_shots: 0,
+          content: '- 汇总进出口压降、域内最大流速与出口 V5+ 占比，给出清晰的流场平衡结论。',
+          shot_desc: '', images: [] },
+      ];
+    }
+    return [
+      { title: '1. 计算对象与流体域模型', attach: 'none', max_shots: 1,
+        content: '简述流体域几何清理与网格划分情况，突出进出口及近壁面边界层控制。',
+        shot_desc: '截取流体域整体网格模型（等轴测视角）。', images: [] },
+      { title: '2. 求解模型与边界条件设置', attach: 'none', max_shots: 0,
+        content: '- 按实际工况说明湍流/传热模型、流体物性及进出口边界条件。',
+        shot_desc: '', images: [] },
+      { title: '3. 流场结果与关键截面云图', attach: 'none', max_shots: 3,
+        content: '结合速度场、压力场、温度/标量云图及流线分析主流通道与局部回流/死区特征。',
+        shot_desc: '挑选最关键的主流截面，截取速度云图、压力云图及三维流线图（有传热时补拍温度场云图）。', images: [] },
+      { title: '4. 指标汇总与结论', attach: 'summary_table', max_shots: 0,
+        content: '', shot_desc: '', images: [] },
+    ];
+  }
+  if(style === 'marine'){
+    return [
+      { title: '1. 计算对象', attach: 'none', max_shots: 1,
+        content: '简述集装箱与双层包钢储罐简化原则（去除电气/电堆/非承重件，保留主框架及接触限位件）、当前材料与动态许用应力，以及海运工况目标（注：设置加速度方向与惯性力方向相反）。',
+        shot_desc: '等轴测俯视（Z>0）截取简化后整体模型图，完整展示主框架与双储罐。', images: [] },
+      { title: '2. 网格的尺寸和方法', attach: 'none', max_shots: 1,
+        content: '- 4 条短句概述整体基准尺寸、钢壳细化、PE 与底板尺寸、薄板扫掠（厚度 2 层）及全模型总节点/单元数。',
+        shot_desc: '等轴测俯视截取网格化模型图，展示框架与储罐网格密度。', images: [] },
+      { title: '3. 计算的条件及边界条件的设置', attach: 'loads_bc_auto', max_shots: 1,
+        content: '- 5 条短句概述接触关系（底面 Bonded / 四周限位 Frictionless）、底四角件固定约束、重力（-Z）、加速度工况及体积守恒静液压力设置。',
+        shot_desc: '必须纵切剖开储罐展示内部静液压力倾斜/水平液面梯度分布。', images: [] },
+      { title: '4. 计算结果及分析', attach: 'summary_table', max_shots: 4,
+        content: '每工况按 2 段精炼文字客观分析整体位移/应力与剔除外部钢筋后的纯钢壳应力（按当前动态许用应力评估），文末附固定 6 列汇总表与精炼结论；严守四不做原则（不放支座反力表、不写发散优化建议、不写冗余细节）。',
+        shot_desc: '正对受载/峰值侧拍整体应力与整体位移（各 1 张）；拍无钢筋纯钢壳外部峰值侧（1 张）；在储罐净高 60% 处水平剖切并纯俯视拍双罐内部底板及底筋根部应力（1 张）。', images: [] },
+      { title: '结论', attach: 'conclusions_auto', max_shots: 0,
+        content: '- 4 条精炼总结：最严酷工况指标、其余工况对比、按当前材料许用应力的总体安全结论与局部高应力区汇总。',
+        shot_desc: '', images: [] },
+    ];
+  }
+  return [
+    { title: '1. 计算对象与模型简化', attach: 'none', max_shots: 1,
+      content: '简述结构几何简化原则、采用的材料屈服强度与安全系数（动态许用应力）及本次仿真校核目标。',
+      shot_desc: '等轴测俯视（Z>0）截取整体几何或网格模型。', images: [] },
+    { title: '2. 载荷与边界条件设置', attach: 'loads_bc_auto', max_shots: 1,
+      content: '按模型实际启用的约束与载荷（力、压力、重力、温度或加速度等）简明列出边界条件。',
+      shot_desc: '截取能清晰展示当前模型实际载荷与固定约束的整体视图（若有内部压力载荷则做剖切展示）。', images: [] },
+    { title: '3. 计算结果及分析', attach: 'none', max_shots: 2,
+      content: '按当前材料许用应力客观评估整体最大位移、关键部位最大等效应力及高应力集中区。',
+      shot_desc: '正对最大位移与最大应力峰值所在面，各截一张最清晰的 1600×900 高清云图（若峰值在内部则自动加剖切面）。', images: [] },
+    { title: '4. 指标汇总与结论', attach: 'summary_table', max_shots: 0,
+      content: '- 汇总核心指标对比并给出明确的结构强度与刚度校核结论。',
+      shot_desc: '', images: [] },
+  ];
+}
+
+function _getChapters(eng){ return eng === 'fluent' ? FL_CHAPTERS : MECH_CHAPTERS; }
+function _setChapters(eng, arr){ if(eng === 'fluent') FL_CHAPTERS = arr; else MECH_CHAPTERS = arr; }
+
+function loadPresetOutline(eng, style){
+  _setChapters(eng, _presetChapters(eng, style));
+  if(eng === 'mechanical') $('repMode').value = (style === 'marine' ? 'marine_tank' : 'universal');
+  renderChapters(eng);
+  toast(style === 'marine' ? '已载入海运储罐精简四章模板（含每章默认截图需求）' : '已载入标准四章模板');
+}
+
+function addCustomChapter(eng){
+  const arr = _getChapters(eng);
+  arr.push({ title: `${arr.length + 1}. 新章节标题`, attach: 'none', max_shots: 1, content: '', shot_desc: '', images: [] });
+  renderChapters(eng);
+}
+function moveCustomChapter(eng, idx, dir){
+  const arr = _getChapters(eng);
+  const j = idx + dir;
+  if(j < 0 || j >= arr.length) return;
+  const t = arr[idx]; arr[idx] = arr[j]; arr[j] = t;
+  renderChapters(eng);
+}
+function deleteCustomChapter(eng, idx){
+  _getChapters(eng).splice(idx, 1);
+  renderChapters(eng);
+}
+function updateChapterField(eng, idx, key, val){
+  const ch = _getChapters(eng)[idx];
+  if(ch) ch[key] = val;
+}
+function removeChapterImage(eng, chIdx, imgIdx){
+  const ch = _getChapters(eng)[chIdx];
+  if(ch && Array.isArray(ch.images)){
+    ch.images.splice(imgIdx, 1);
+    renderChapters(eng);
+  }
+}
+
+function renderChapters(eng){
+  const box = $(eng === 'fluent' ? 'flChaptersList' : 'mechChaptersList');
+  if(!box) return;
+  const arr = _getChapters(eng);
+  if(!arr.length){
+    box.innerHTML = `<div class="muted" style="padding:10px;text-align:center">暂无章节，点击右上角「载入四章模板」或「新增一章」</div>`;
+    return;
+  }
+  const attachOpts = [
+    ['none', '本章正文 + 本章截图'],
+    ['summary_table', '本章正文 + 本章截图 + 6 列汇总表'],
+    ['loads_bc_auto', '本章正文 + 本章截图 + 实测载荷清单'],
+    ['conclusions_auto', '本章正文（留空自动总结）'],
+  ];
+  box.innerHTML = arr.map((ch, i) => {
+    const imgs = ch.images || [];
+    const thumbsHtml = imgs.length ? `<div class="ch-thumbs">` + imgs.map((im, j) => `
+      <div class="ch-thumb">
+        <button type="button" class="ct-del" title="移除此图" onclick="removeChapterImage('${eng}',${i},${j})"><span data-ico="x"></span></button>
+        <img src="${esc(im.url || ('/api/reports/file?path=' + encodeURIComponent(im.path || '')))}" onclick="openLightbox('${esc(im.url || ('/api/reports/file?path=' + encodeURIComponent(im.path || '')))}','${esc(im.title || im.filename || '')}')">
+        <div class="ct-cap">${im.sectioned ? '<span class="tag info" style="padding:0 4px;font-size:10px">剖切</span>' : ''}${esc(im.title || im.filename || '附图')}</div>
+        ${im.ai_reason ? `<div class="ct-reason"><span data-ico="bulb"></span>${esc(im.ai_reason)}</div>` : ''}
+      </div>`).join('') + `</div>` : '';
+
+    return `<div class="ch-card">
+      <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        <span class="tag info">第 ${i + 1} 章</span>
+        <input type="text" value="${esc(ch.title)}" placeholder="输入本章标题…" style="flex:1;min-width:180px;font-weight:700" oninput="updateChapterField('${eng}',${i},'title',this.value)">
+        <select onchange="updateChapterField('${eng}',${i},'attach',this.value)">
+          ${attachOpts.map(([k, lbl]) => `<option value="${k}" ${(ch.attach||'none')===k?'selected':''}>${lbl}</option>`).join('')}
+        </select>
+        <button type="button" class="btn sm" onclick="moveCustomChapter('${eng}',${i},-1)" ${i===0?'disabled':''}>↑</button>
+        <button type="button" class="btn sm" onclick="moveCustomChapter('${eng}',${i},1)" ${i===arr.length-1?'disabled':''}>↓</button>
+        <button type="button" class="btn sm" onclick="deleteCustomChapter('${eng}',${i})">删</button>
+      </div>
+      <textarea rows="2" style="width:100%;resize:vertical;font-size:12px" placeholder="本章内容或写给 AI 的分析要点（每行一段，'- ' 开头自动排项目符号；也可留空由 AI 按实测数据自动撰写）…" oninput="updateChapterField('${eng}',${i},'content',this.value)">${esc(ch.content || '')}</textarea>
+      <div class="ch-shot-box">
+        <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+          <span style="font-size:11.5px;font-weight:700;color:#1e3a8a;white-space:nowrap"><span data-ico="camera"></span>本章截图需求</span>
+          <input type="text" value="${esc(ch.shot_desc || '')}" placeholder="描述本章想要的截图（如：正对+Y受载侧看位移；或水平剖切纯俯视看底板应力；留空则本章不配图）…" style="flex:1;min-width:240px;font-size:12px" oninput="updateChapterField('${eng}',${i},'shot_desc',this.value)">
+          <span class="field"><label style="font-size:11.5px">张数</label><input type="number" value="${ch.max_shots != null ? ch.max_shots : 1}" min="0" max="6" style="width:52px;padding:3px 6px" oninput="updateChapterField('${eng}',${i},'max_shots',parseInt(this.value,10)||0)"></span>
+          <button type="button" class="btn sm primary" id="btnChShot_${eng}_${i}" onclick="captureChapterShotsWithAI('${eng}',${i})"><span data-ico="sparkle"></span>AI 按描述截本章图</button>
+          ${eng === 'mechanical' ? `<button type="button" class="btn sm" onclick="captureCurrentViewToChapter(${i})" title="按 Mechanical 当前视口角度和选中结果直接拍一张加入本章"><span data-ico="camera"></span>拍当前视口</button>` : ''}
+        </div>
+        <div id="chShotMsg_${eng}_${i}" class="muted" style="font-size:11.5px;margin-top:4px">${imgs.length ? `已绑定 ${imgs.length} 张 1600×900 高清图（点击缩略图放大预览）` : (ch.shot_desc ? '尚未拍图：可点「AI 按描述截本章图」立即预览，或点上方「一键 AI 截云图并生成报告」自动补拍。' : '本章未填写截图需求（仅输出文字/表格）。')}</div>
+        ${thumbsHtml}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ==================== 单章 AI 智能截云图 & 当前视口速拍 ==================== */
+async function captureChapterShotsWithAI(eng, chIdx){
+  const ch = _getChapters(eng)[chIdx];
+  if(!ch) return;
+  const desc = (ch.shot_desc || '').trim();
+  if(!desc){ toast('请先在「本章截图需求」里描述你想要拍什么面或做什么剖切'); return; }
+  if(eng === 'mechanical'){
+    if(!ACTIVE_PID){ toast('请先选择目标 Mechanical 实例'); return; }
+    if(window.ACTIVE_INST && window.ACTIVE_INST.is_solving){ toast('当前实例正在求解中，请先切换到已求解完成的实例'); return; }
+  }
+  const btn = $(`btnChShot_${eng}_${chIdx}`);
+  const msg = $(`chShotMsg_${eng}_${chIdx}`);
+  if(btn){ btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>AI 选景截图中…'; }
+  if(msg) msg.textContent = '正在采集空间峰值坐标并交由 AI 决定最清晰的视角与剖切面…';
+
+  const cfg = getAllowConfig();
+  const payload = eng === 'fluent' ? {
+    solver_type: 'fluent',
+    target_ai: $('flAiTarget') ? $('flAiTarget').value : 'auto',
+    case_tag: `fl_ch${chIdx + 1}`,
+    surfaces: $('flSurfacesInp').value.trim(),
+    species_field: $('flSpeciesInp').value.trim(),
+    inlet_zone: $('flInletInp').value.trim(),
+    max_shots: Math.max(1, parseInt(ch.max_shots, 10) || 1),
+    user_requirements: `本章标题：${ch.title}；具体截图需求：${desc}`,
+  } : {
+    solver_type: 'mechanical',
+    pid: ACTIVE_PID,
+    target_ai: $('mechAiTarget') ? $('mechAiTarget').value : 'auto',
+    case_tag: `ch${chIdx + 1}_${window.ACTIVE_INST ? window.ACTIVE_INST.project : 'mech'}`,
+    allowable_mpa: cfg.allowable_mpa,
+    max_shots: Math.max(1, parseInt(ch.max_shots, 10) || 1),
+    user_requirements: `本章标题：${ch.title}；具体截图需求：${desc}`,
+  };
+
+  try{
+    const start = await api('/api/report/ai_plan_shots', {method:'POST', body: JSON.stringify(payload)});
+    if(!start || !start.ok || !start.job_id){
+      if(msg) msg.innerHTML = `<span class="tag err">启动失败</span> ${esc((start && start.error) || '未知错误')}`;
+      return;
+    }
+    const deadline = Date.now() + 200000;
+    while(Date.now() < deadline){
+      await new Promise(r => setTimeout(r, 1200));
+      const st = await api('/api/report/ai_status?job_id=' + encodeURIComponent(start.job_id));
+      if(!st || !st.ok) break;
+      if(msg) msg.textContent = st.progress || 'AI 正在处理…';
+      if(st.status === 'done' && st.result){
+        const exps = st.result.exported || [];
+        ch.images = (ch.images || []).concat(exps.map(it => ({
+          path: it.rel || it.path, url: it.url || '', title: it.title || it.filename,
+          filename: it.filename || '', ai_reason: it.ai_reason || '', sectioned: !!it.sectioned,
+        })));
+        renderChapters(eng);
+        loadHistoryFiles();
+        toast(`第 ${chIdx + 1} 章已由 ${st.ai_agent || 'AI'} 智能截取 ${exps.length} 张高清云图！`);
+        return;
+      }
+      if(st.status === 'error'){
+        if(msg) msg.innerHTML = `<span class="tag err">失败</span> ${esc(st.error || '未知错误')}`;
+        return;
+      }
+    }
+  }catch(e){
+    if(msg) msg.innerHTML = `<span class="tag err">异常</span> ${esc(e)}`;
+  }finally{
+    const b2 = $(`btnChShot_${eng}_${chIdx}`);
+    if(b2){ b2.disabled = false; b2.innerHTML = '<span data-ico="sparkle"></span>AI 按描述截本章图'; }
+  }
+}
+
+async function captureCurrentViewToChapter(chIdx){
+  if(!ACTIVE_PID){ toast('请先选择 Mechanical 实例'); return; }
+  const ch = MECH_CHAPTERS[chIdx];
+  if(!ch) return;
+  try{
+    const cam = await api('/api/solve/capture_camera', {method:'POST', body: JSON.stringify({pid: ACTIVE_PID})});
+    if(!cam || !cam.ok || !cam.active_object || !cam.active_object.oid){
+      toast('请先在 Mechanical 模型树点选要拍的对象（几何/网格/应力/位移）再点此按钮');
+      return;
+    }
+    const cfg = getAllowConfig();
+    const isStress = String(cam.active_object.category || '').includes('Stress');
+    const exp = await api('/api/solve/export_images', {
+      method:'POST',
+      body: JSON.stringify({
+        pid: ACTIVE_PID,
+        allowable_mpa: cfg.allowable_mpa,
+        case_tag: `curview_ch${chIdx + 1}`,
+        tasks: [{
+          kind: 'custom_cur',
+          filename: `CH${chIdx + 1}_当前视口_${Date.now() % 100000}.png`,
+          title: cam.active_object.name || ch.title,
+          target_oid: cam.active_object.oid,
+          view: cam.view,
+          up: cam.up,
+          enforce_top: false,
+          legend: isStress ? 'allowable' : 'reset',
+          allowable_mpa: cfg.allowable_mpa,
+          show_max: true,
+        }],
+      }),
+    });
+    if(exp && exp.ok && (exp.exported || []).length){
+      const it = exp.exported[0];
+      ch.images = (ch.images || []).concat([{
+        path: it.rel || it.path, url: it.url || '', title: it.title || it.filename,
+        filename: it.filename, ai_reason: '按 Mechanical 当前视口直接拍摄', sectioned: false,
+      }]);
+      renderChapters('mechanical');
+      loadHistoryFiles();
+      toast(`已按当前视口拍摄「${it.title}」并加入第 ${chIdx + 1} 章`);
+    } else {
+      toast('拍摄失败：' + ((exp && exp.error) || '未知错误'));
+    }
+  }catch(e){ toast('异常：' + e); }
+}
+
+/* ==================== 许用应力联动 ==================== */
+function getAllowConfig(){
+  const mat = ($('matName').value || 'Q235').trim();
+  const y = parseFloat($('yieldMpa').value);
+  const sf = parseFloat($('safetyFactor').value);
+  const yv = (isFinite(y) && y > 0) ? y : 235;
+  const sfv = (isFinite(sf) && sf > 0) ? sf : 1.25;
+  return { material_name: mat, yield_mpa: yv, safety_factor: sfv, allowable_mpa: Math.round((yv / sfv) * 100) / 100 };
+}
+function recalcAllowable(){
+  const cfg = getAllowConfig();
+  $('allowBadge').textContent = `许用应力 = ${cfg.allowable_mpa} MPa`;
+  Object.assign(window.REPORT_STATE, cfg);
+}
+function onMaterialPresetChange(){
+  const parts = ($('matPreset').value || '').split('|');
+  if(parts[0] && parts[0] !== 'custom'){
+    $('matName').value = parts[0];
+    if(parts[1]) $('yieldMpa').value = parts[1];
+  }
+  recalcAllowable();
+}
+function applyMaterialFromSummary(sm){
+  if(!sm) return;
+  if(sm.name) $('matName').value = sm.name;
+  if(sm.yield_mpa) $('yieldMpa').value = sm.yield_mpa;
+  if(sm.safety_factor) $('safetyFactor').value = sm.safety_factor;
+  const sel = $('matPreset');
+  let matched = false;
+  const nmLow = String(sm.name || '').toLowerCase();
+  for(const opt of sel.options){
+    const p0 = (opt.value || '').split('|')[0].toLowerCase();
+    if(p0 && p0 !== 'custom' && nmLow.includes(p0)){ sel.value = opt.value; matched = true; break; }
+  }
+  if(!matched) sel.value = 'custom|';
+  recalcAllowable();
+}
+
+function switchTab(name){
+  document.querySelectorAll('#mechWorkspace .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('#mechWorkspace .tab-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+}
+function openLightbox(url, cap){
+  $('lbImg').src = url; $('lbCap').textContent = cap || ''; $('lightbox').classList.add('show');
+}
+
+/* ==================== 引擎切换 & 方案记忆 ==================== */
+function switchSolverEngine(eng){
+  const prevEng = SOLVER_ENGINE;
+  if(ACTIVE_SCHEME_ID) ACTIVE_SCHEME_BY_ENG[prevEng] = ACTIVE_SCHEME_ID;
+  SOLVER_ENGINE = (eng === 'fluent') ? 'fluent' : 'mechanical';
+  $('engBtnMech').classList.toggle('active', SOLVER_ENGINE === 'mechanical');
+  $('engBtnFluent').classList.toggle('active', SOLVER_ENGINE === 'fluent');
+  $('mechInstCard').style.display = (SOLVER_ENGINE === 'mechanical') ? '' : 'none';
+  $('mechWorkspace').style.display = (SOLVER_ENGINE === 'mechanical') ? '' : 'none';
+  $('fluentInstCard').style.display = (SOLVER_ENGINE === 'fluent') ? '' : 'none';
+  $('fluentWorkspace').style.display = (SOLVER_ENGINE === 'fluent') ? '' : 'none';
+  window.REPORT_STATE.solver_engine = SOLVER_ENGINE;
+  if($('schemeMatchHint')) $('schemeMatchHint').textContent = '';
+  if($('btnApplyRec')) $('btnApplyRec').style.display = 'none';
+  const pool = SCHEMES.filter(s => (s.solver_type || 'mechanical') === SOLVER_ENGINE);
+  ACTIVE_SCHEME_ID = ACTIVE_SCHEME_BY_ENG[SOLVER_ENGINE] || (pool[0] ? pool[0].id : ACTIVE_SCHEME_ID);
+  renderSchemeSelect();
+  const curScheme = pool.find(s => s.id === ACTIVE_SCHEME_ID) || pool[0];
+  if(curScheme){
+    // 切换引擎时只同步顶栏方案名/总体要求，不覆盖用户已拍好的各章缩略图与编辑中的章节大纲
+    if($('schemeNameInp')) $('schemeNameInp').value = curScheme.name || '';
+    if($('userReqInp')) $('userReqInp').value = curScheme.user_requirements || '';
+    if($('btnDelScheme')) $('btnDelScheme').disabled = !!curScheme.built_in;
+    if(!_getChapters(SOLVER_ENGINE).length) applySchemeToUI(curScheme, true);
+  }
+  if(SOLVER_ENGINE === 'fluent') refreshFluentStatus();
+}
+
+async function loadSchemes(){
+  try{
+    const r = await api('/api/report/schemes');
+    if(r && r.ok && Array.isArray(r.schemes)){
+      SCHEMES = r.schemes;
+      renderSchemeSelect();
+      const cur = SCHEMES.find(s => s.id === ACTIVE_SCHEME_ID) || SCHEMES[0];
+      if(cur) applySchemeToUI(cur, true);
+    }
+  }catch(e){}
+}
+function renderSchemeSelect(){
+  const sel = $('schemeSelect');
+  if(!sel) return;
+  const pool = SCHEMES.filter(s => (s.solver_type || 'mechanical') === SOLVER_ENGINE);
+  const list = pool.length ? pool : SCHEMES;
+  sel.innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc((s.built_in?'[内置] ':'[我的记忆] ') + s.name)}</option>`).join('');
+  if(list.some(s => s.id === ACTIVE_SCHEME_ID)) sel.value = ACTIVE_SCHEME_ID;
+  else if(list.length){ ACTIVE_SCHEME_ID = list[0].id; sel.value = ACTIVE_SCHEME_ID; }
+  const cur = list.find(s => s.id === sel.value);
+  if($('btnDelScheme')) $('btnDelScheme').disabled = !!(cur && cur.built_in);
+}
+function applySchemeToUI(s, silent){
+  if(!s) return;
+  ACTIVE_SCHEME_ID = s.id;
+  ACTIVE_SCHEME_BY_ENG[s.solver_type || 'mechanical'] = s.id;
+  if($('schemeSelect')) $('schemeSelect').value = s.id;
+  if($('schemeNameInp')) $('schemeNameInp').value = s.name || '';
+  if($('userReqInp')) $('userReqInp').value = s.user_requirements || '';
+  if($('btnDelScheme')) $('btnDelScheme').disabled = !!s.built_in;
+
+  const tpl = s.report_template || {};
+  if((s.solver_type || 'mechanical') === 'fluent'){
+    const fp = s.fluent_policy || {};
+    if(fp.surfaces !== undefined) $('flSurfacesInp').value = fp.surfaces;
+    if(fp.species_field !== undefined) $('flSpeciesInp').value = fp.species_field;
+    if(tpl.title_template) $('flRepTitleTpl').value = tpl.title_template;
+    if(Array.isArray(tpl.custom_chapters) && tpl.custom_chapters.length){
+      _setChapters('fluent', JSON.parse(JSON.stringify(tpl.custom_chapters)).map(c => Object.assign({images:[]}, c)));
+    } else {
+      _setChapters('fluent', _presetChapters('fluent', s.id === 'fluent_tank_cfd' ? 'tank' : 'general'));
+    }
+    renderChapters('fluent');
+    if(!silent) toast(`已套用 Fluent 方案记忆：${s.name}`);
+    return;
+  }
+
+  if(tpl.mode) $('repMode').value = tpl.mode;
+  if(tpl.title_template) $('repTitleTpl').value = tpl.title_template;
+  if(Array.isArray(tpl.custom_chapters) && tpl.custom_chapters.length){
+    _setChapters('mechanical', JSON.parse(JSON.stringify(tpl.custom_chapters)).map(c => Object.assign({images:[]}, c)));
+  } else {
+    _setChapters('mechanical', _presetChapters('mechanical', tpl.mode === 'marine_tank' ? 'marine' : 'universal'));
+  }
+  renderChapters('mechanical');
+
+  const rz = s.red_zone_policy || {};
+  if(rz.min_dist_mm) $('rzMinDist').value = rz.min_dist_mm;
+  if(rz.bottom_thresh_mm) $('rzBottomThresh').value = rz.bottom_thresh_mm;
+  if(rz.max_ext) $('rzMaxExt').value = rz.max_ext;
+  if(rz.max_int) $('rzMaxInt').value = rz.max_int;
+  const mp = s.material_policy || {};
+  if(mp.safety_factor) $('safetyFactor').value = mp.safety_factor;
+  recalcAllowable();
+  if(!silent) toast(`已套用方案记忆：${s.name}`);
+}
+function onSelectScheme(){
+  window.__MK_USER_PICKED_SCHEME__ = true;
+  const s = SCHEMES.find(x => x.id === $('schemeSelect').value);
+  if(s) applySchemeToUI(s, false);
+}
+async function saveSchemeMemory(asNew){
+  let name = ($('schemeNameInp').value || '').trim();
+  if(asNew){
+    const asked = prompt('请输入新方案记忆名称（含各章标题、内容与截图描述）：', name || '新工况方案');
+    if(!asked || !asked.trim()) return;
+    name = asked.trim();
+    $('schemeNameInp').value = name;
+  }
+  const cleanChs = _getChapters(SOLVER_ENGINE).map(c => ({
+    title: c.title, content: c.content, shot_desc: c.shot_desc || '', max_shots: c.max_shots != null ? c.max_shots : 1, attach: c.attach || 'none',
+  }));
+  const cfg = getAllowConfig();
+  const payload = SOLVER_ENGINE === 'fluent' ? {
+    id: asNew ? '' : ACTIVE_SCHEME_ID,
+    solver_type: 'fluent',
+    name: name || '自定义 Fluent 方案',
+    load_signature: ['Fluent', $('flSpeciesInp').value.trim() ? 'Species' : 'Fluid'],
+    user_requirements: ($('userReqInp').value || '').trim(),
+    fluent_policy: { surfaces: $('flSurfacesInp').value.trim(), species_field: $('flSpeciesInp').value.trim() },
+    report_template: { mode: 'fluent_cfd', title_template: $('flRepTitleTpl').value.trim(), use_custom_chapters: true, custom_chapters: cleanChs },
+  } : {
+    id: asNew ? '' : ACTIVE_SCHEME_ID,
+    solver_type: 'mechanical',
+    name: name || '自定义工况方案',
+    load_signature: CURRENT_SUMMARY ? Array.from(new Set((CURRENT_SUMMARY.active_loads || []).map(x => x.category).filter(Boolean))) : [],
+    user_requirements: ($('userReqInp').value || '').trim(),
+    material_policy: { auto_read: true, material_name: cfg.material_name, yield_mpa: cfg.yield_mpa, safety_factor: cfg.safety_factor },
+    red_zone_policy: { min_dist_mm: parseFloat($('rzMinDist').value)||185, bottom_thresh_mm: parseFloat($('rzBottomThresh').value)||130, max_ext: parseInt($('rzMaxExt').value,10)||16, max_int: parseInt($('rzMaxInt').value,10)||12 },
+    report_template: { mode: $('repMode').value || 'universal', title_template: $('repTitleTpl').value.trim(), use_custom_chapters: true, custom_chapters: cleanChs },
+  };
+  const r = await api('/api/report/schemes/save', {method:'POST', body: JSON.stringify(payload)});
+  if(r && r.ok && r.scheme){
+    SCHEMES = r.schemes || SCHEMES;
+    ACTIVE_SCHEME_ID = r.scheme.id;
+    renderSchemeSelect();
+    toast(`已保存方案记忆「${r.scheme.name}」（含全部章节与截图需求）`);
+  } else {
+    toast('保存失败：' + ((r && r.error) || '未知错误'));
+  }
+}
+async function deleteCurrentScheme(){
+  const cur = SCHEMES.find(s => s.id === ACTIVE_SCHEME_ID);
+  if(!cur || cur.built_in){ toast('内置模板不可删除'); return; }
+  if(!confirm(`确定删除方案记忆「${cur.name}」？`)) return;
+  const r = await api('/api/report/schemes/delete', {method:'POST', body: JSON.stringify({id: cur.id})});
+  if(r && r.ok){
+    SCHEMES = r.schemes || [];
+    renderSchemeSelect();
+    if(SCHEMES[0]) applySchemeToUI(SCHEMES[0], true);
+    toast('已删除该方案记忆');
+  }
+}
+function applyRecommendedScheme(){
+  if(RECOMMENDED_SCHEME){ applySchemeToUI(RECOMMENDED_SCHEME, false); $('btnApplyRec').style.display = 'none'; }
+}
+function askAiWithRequirements(){
+  if(window.MeshKitAIFloat){
+    window.MeshKitAIFloat.open();
+    const inp = document.getElementById('mkfInput');
+    if(inp){ inp.value = ($('userReqInp').value || '').trim() || '请帮我检查当前工况的报告章节与每章截图安排是否合理。'; inp.focus(); }
+  }
+}
+
+/* ==================== Mechanical 多实例 & 工况篮子 ==================== */
+async function refreshInstances(autoSync){
+  try{
+    const r = await api('/api/solve/instances');
+    if(!r || !r.ok) return;
+    INSTANCES = r.instances || [];
+    $('instSummaryTxt').textContent = `检测到 ${INSTANCES.length} 个 Mechanical 窗口（已直连 ${INSTANCES.filter(x=>x.connected).length} 个）`;
+    const urlPid = new URLSearchParams(location.search).get('pid');
+    if(!ACTIVE_PID && urlPid && INSTANCES.some(x => String(x.pid) === urlPid)) ACTIVE_PID = parseInt(urlPid, 10);
+    if(ACTIVE_PID && !INSTANCES.some(x => x.pid === ACTIVE_PID)) ACTIVE_PID = null;
+    if(!ACTIVE_PID && INSTANCES.length){
+      const pick = INSTANCES.find(x => x.connected && !x.is_solving) || INSTANCES.find(x => x.connected) || INSTANCES[0];
+      ACTIVE_PID = pick.pid;
+    }
+    window.ACTIVE_INST = INSTANCES.find(x => x.pid === ACTIVE_PID) || null;
+    renderInstances();
+    updateHeader();
+    if(autoSync && window.ACTIVE_INST && window.ACTIVE_INST.connected && !window.ACTIVE_INST.is_solving){
+      const sum = await syncMaterialFromInstance(true);
+      if(sum && !CASE_BASKET.length){
+        CASE_BASKET.push(_buildCaseFromMetrics(sum));
+        renderCaseBasket();
+      }
+    }
+  }catch(e){}
+}
+function renderInstances(){
+  const box = $('instStrip');
+  if(!INSTANCES.length){ box.innerHTML = `<div class="muted" style="padding:8px">未检测到运行中的 Mechanical 窗口。</div>`; return; }
+  box.innerHTML = INSTANCES.map(it => {
+    const sel = (it.pid === ACTIVE_PID) ? 'selected' : '';
+    const solv = it.is_solving ? 'solving' : '';
+    const stTag = it.is_solving ? `<span class="tag warn"><span data-ico="zap"></span>求解中</span>` : (it.connected ? `<span class="tag ok">已直连</span>` : `<span class="tag err">未桥接</span>`);
+    return `<div class="inst-card ${sel} ${solv}" onclick="selectInstance(${it.pid})">` +
+      `<div class="inst-top"><div class="inst-proj" title="${esc(it.project)}">${esc(it.project)}</div><div>${stTag}${it.sol_state?`<span class="tag info">${esc(it.sol_state)}</span>`:''}</div></div>` +
+      `<div class="inst-meta"><span>PID: <b>${it.pid}</b></span><span>RAM: ${it.ram_gb} GB</span>${it.version?`<span>v${esc(it.version)}</span>`:''}</div>` +
+      `<div class="inst-wdir" title="${esc(it.working_dir||'')}">${esc(it.working_dir||'(未识别工作目录)')}</div></div>`;
+  }).join('');
+}
+function updateHeader(){
+  const inst = window.ACTIVE_INST;
+  if(!inst){ $('instDot').className='dot err'; $('instTxt').textContent='未绑定 Mechanical 实例'; return; }
+  $('instDot').className = 'dot ' + (inst.is_solving ? 'warn' : (inst.connected ? 'on' : 'err'));
+  $('instTxt').textContent = `当前实例：${inst.project} (PID ${inst.pid})`;
+  if(inst.version) $('verTag').textContent = 'v' + inst.version;
+}
+async function selectInstance(pid){
+  ACTIVE_PID = pid;
+  window.ACTIVE_INST = INSTANCES.find(x => x.pid === pid) || null;
+  renderInstances(); updateHeader();
+  if(window.ACTIVE_INST && window.ACTIVE_INST.connected && !window.ACTIVE_INST.is_solving) await syncMaterialFromInstance(true);
+}
+async function syncMaterialFromInstance(silent){
+  if(!ACTIVE_PID){ if(!silent) toast('请先选择 Mechanical 实例'); return null; }
+  try{
+    const r = await api('/api/solve/case_summary', {method:'POST', body: JSON.stringify({pid: ACTIVE_PID})});
+    if(r && r.ok){
+      CURRENT_SUMMARY = r;
+      // 填充红区应力结果下拉
+      const rzSel = $('rzTargetResult');
+      if(rzSel){
+        const stressRes = (r.results || []).filter(x => String(x.category||'').includes('Stress'));
+        rzSel.innerHTML = ['<option value="">自动匹配（优先方案指定/纯钢壳/整体应力）</option>'].concat(
+          stressRes.map(x => `<option value="${x.oid}" data-name="${esc(x.name)}">${esc(x.name)} (Max ${x.max_val!=null?x.max_val+' MPa':''})</option>`)
+        ).join('');
+      }
+      if(r.shell_material) applyMaterialFromSummary(r.shell_material);
+      if(r.nodes && !$('repNodes').value) $('repNodes').value = r.nodes;
+      if(r.elements && !$('repElems').value) $('repElems').value = r.elements;
+      if(r.project && ($('repProjName').value === '结构仿真模型' || !$('repProjName').value)) $('repProjName').value = r.project;
+      // 匹配推荐方案
+      const mr = await api('/api/report/schemes/match', {method:'POST', body: JSON.stringify({case_summary: r, solver_type: 'mechanical'})});
+      if(mr && mr.ok && mr.recommended && SOLVER_ENGINE === 'mechanical'){
+        RECOMMENDED_SCHEME = mr.recommended;
+        $('detectedLoadsBadge').textContent = `实测载荷：${(mr.detected_loads||[]).join(' + ') || '常规静力'}`;
+        $('schemeMatchHint').innerHTML = `自动匹配推荐：<b>${esc(mr.recommended.name)}</b>（${esc(mr.reason||'')}）`;
+        if(!window.__MK_USER_PICKED_SCHEME__ && !MECH_CHAPTERS.some(c => (c.images||[]).length)){ applySchemeToUI(mr.recommended, true); $('btnApplyRec').style.display='none'; }
+        else { $('btnApplyRec').style.display = (mr.recommended.id !== ACTIVE_SCHEME_ID) ? 'inline-flex' : 'none'; }
+      }
+      if(!silent) toast(`已读取模型材料：${(r.shell_material||{}).name || 'Q235'} → 许用 ${getAllowConfig().allowable_mpa} MPa`);
+      return r;
+    }
+  }catch(e){}
+  return null;
+}
+
+async function extractPureSteelShell(){
+  if(!ACTIVE_PID){ toast('请先选择 Mechanical 实例'); return; }
+  const btn = $('btnExtractShell');
+  btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>提取中…';
+  try{
+    const r = await api('/api/solve/extract_result', {
+      method:'POST',
+      body: JSON.stringify({ pid: ACTIVE_PID, body_pattern: 'SteelJacket', rule: 'envelope', tol_mm: 1.5, keep_chamfers: true, keep_big_plates: true, result_type: 'EquivalentStress', name: '无钢筋纯钢壳等效应力', overwrite: true }),
+    });
+    if(r && r.ok) toast(`纯钢壳等效应力已提取：${r.face_count} 面，Max = ${r.max_str}`);
+    else toast('提取失败：' + ((r && r.error) || '请确认模型含 SteelJacket 钢壳体'));
+  }catch(e){ toast('提取异常：' + e); }
+  finally{ btn.disabled = false; btn.innerHTML = '<span data-ico="bricks"></span>提取纯钢壳应力'; }
+}
+
+function _buildCaseFromMetrics(m){
+  const cd = m.case_dir || {};
+  return {
+    pid: m.pid || 0,
+    case_name: cd.case_label || m.project || '工况',
+    inertia_dir: cd.inertia_label || '',
+    overall_stress_mpa: m.overall_stress ? m.overall_stress.max_val : '',
+    overall_deform_mm: m.overall_deform ? m.overall_deform.max_val : '',
+    overall_deform_loc: '',
+    shell_deform_mm: m.shell_deform ? m.shell_deform.max_val : '',
+    shell_stress_mpa: m.shell_stress ? m.shell_stress.max_val : (m.overall_stress ? m.overall_stress.max_val : ''),
+    pe_stress_mpa: m.pe_stress ? m.pe_stress.max_val : '',
+    singular_flag: false,
+  };
+}
+async function addCurrentInstanceToBasket(){
+  const m = await syncMaterialFromInstance(true);
+  if(!m){ toast('读取当前实例指标失败'); return; }
+  const row = _buildCaseFromMetrics(m);
+  const idx = CASE_BASKET.findIndex(x => x.pid && x.pid === row.pid);
+  if(idx >= 0) CASE_BASKET[idx] = Object.assign(CASE_BASKET[idx], row);
+  else CASE_BASKET.push(row);
+  renderCaseBasket();
+  toast(`已导入工况：${row.case_name}`);
+}
+async function importAllInstancesToBasket(){
+  const ready = INSTANCES.filter(x => x.connected && !x.is_solving);
+  if(!ready.length){ toast('没有已直连且空闲的 Mechanical 实例'); return; }
+  let added = 0;
+  for(const inst of ready){
+    try{
+      const m = await api('/api/solve/case_summary', {method:'POST', body: JSON.stringify({pid: inst.pid})});
+      if(m && m.ok){
+        const row = _buildCaseFromMetrics(m);
+        const idx = CASE_BASKET.findIndex(x => x.pid && x.pid === row.pid);
+        if(idx >= 0) CASE_BASKET[idx] = Object.assign(CASE_BASKET[idx], row);
+        else CASE_BASKET.push(row);
+        added++;
+      }
+    }catch(e){}
+  }
+  renderCaseBasket();
+  toast(`已批量导入 ${added} 个实例工况`);
+}
+function updateBasketField(i, k, v){ if(CASE_BASKET[i]) CASE_BASKET[i][k] = v; window.REPORT_STATE.cases = CASE_BASKET; }
+function removeBasketRow(i){ CASE_BASKET.splice(i, 1); renderCaseBasket(); }
+function renderCaseBasket(){
+  window.REPORT_STATE.cases = CASE_BASKET;
+  const tb = $('caseBasketBody');
+  if(!CASE_BASKET.length){
+    tb.innerHTML = `<tr><td colspan="9" class="muted" style="text-align:center;padding:12px">暂无工况：请点上方「导入当前工况」或「导入全部实例」</td></tr>`;
+    return;
+  }
+  tb.innerHTML = CASE_BASKET.map((c, i) => `<tr>` +
+    `<td><input type="text" value="${esc(c.case_name)}" style="width:100%" oninput="updateBasketField(${i},'case_name',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.inertia_dir)}" style="width:100%" oninput="updateBasketField(${i},'inertia_dir',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.overall_deform_mm)}" style="width:100%" oninput="updateBasketField(${i},'overall_deform_mm',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.overall_deform_loc)}" placeholder="如 侧挡板" style="width:100%" oninput="updateBasketField(${i},'overall_deform_loc',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.shell_deform_mm)}" style="width:100%" oninput="updateBasketField(${i},'shell_deform_mm',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.shell_stress_mpa)}" style="width:100%" oninput="updateBasketField(${i},'shell_stress_mpa',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.pe_stress_mpa)}" style="width:100%" oninput="updateBasketField(${i},'pe_stress_mpa',this.value)"></td>` +
+    `<td style="text-align:center"><input type="checkbox" ${c.singular_flag?'checked':''} onchange="updateBasketField(${i},'singular_flag',this.checked)"></td>` +
+    `<td><button class="btn sm" onclick="removeBasketRow(${i})">删</button></td></tr>`).join('');
+}
+
+/* ==================== Fluent 状态与篮子 ==================== */
+async function refreshFluentStatus(){
+  try{
+    const r = await api('/api/fluent/report/status');
+    if(!r || !r.ok) return;
+    FLUENT_STATUS = r;
+    const body = $('fluentStatusBody');
+    if(r.alive){
+      $('btnCopyFlCmd').style.display = 'none';
+      body.innerHTML = `<span class="tag ok"><span data-ico="statusOn"></span>Fluent 已直连 v${esc(r.version)}</span> ` +
+        `<span class="tag ${r.mesh_valid?'ok':'warn'}">网格:${r.mesh_valid?'就绪':'无'}</span> ` +
+        `<span class="tag ${r.data_valid?'ok':'warn'}">数据:${r.data_valid?'已求解':'未初始化'}</span> ` +
+        `${r.species_on?'<span class="tag info">组分输运</span>':''} ` +
+        `<span class="muted">区域 ${(r.zones||[]).length} 个 · 已有截面 ${(r.surfaces||[]).length} 个</span>`;
+      if(r.saved_config){
+        if(r.saved_config.inlet) $('flInletInp').value = r.saved_config.inlet;
+        if(r.saved_config.species) $('flSpeciesInp').value = r.saved_config.species;
+      }
+      const surfs = (r.plane_surfaces && r.plane_surfaces.length) ? r.plane_surfaces : (r.surfaces || []).slice(0, 10);
+      $('flSurfaceChips').innerHTML = surfs.length
+        ? `<span class="muted" style="font-size:11.5px;align-self:center">在线截面：</span>` + surfs.map(s => `<span class="tag info">${esc(s)}</span>`).join('') : '';
+      const mr = await api('/api/report/schemes/match', {method:'POST', body: JSON.stringify({case_summary: r, solver_type: 'fluent'})});
+      if(mr && mr.ok && mr.recommended){
+        RECOMMENDED_SCHEME = mr.recommended;
+        $('detectedLoadsBadge').textContent = `Fluent：${(mr.detected_loads||[]).join(' + ') || 'CFD'}`;
+        $('schemeMatchHint').innerHTML = `自动匹配推荐：<b>${esc(mr.recommended.name)}</b>`;
+        if(!window.__MK_USER_PICKED_SCHEME__) applySchemeToUI(mr.recommended, true);
+      }
+    } else {
+      $('btnCopyFlCmd').style.display = 'inline-flex';
+      body.innerHTML = `<span class="tag warn"><span data-ico="statusOff"></span>Fluent 桥接未连接</span> <span style="font-size:12px">打开 Fluent 后将自动连接（离线也支持手动填工况生成 Fluent Word 报告）。</span>`;
+      $('detectedLoadsBadge').textContent = 'Fluent 待连接（支持离线出报告）';
+    }
+  }catch(e){}
+}
+function copyFluentConnectCmd(){
+  const cmd = FLUENT_STATUS && FLUENT_STATUS.connect_cmd ? FLUENT_STATUS.connect_cmd : '';
+  if(cmd && navigator.clipboard){ navigator.clipboard.writeText(cmd); toast('已复制 Fluent 连接命令'); }
+}
+async function queryAndAddFluentCase(){
+  try{
+    const r = await api('/api/fluent/report/metrics', {method:'POST', body: JSON.stringify({inlet_zone: $('flInletInp').value.trim(), species_field: $('flSpeciesInp').value.trim()})});
+    if(r && r.ok){
+      FLUENT_BASKET.push({
+        case_name: 'Fluent 在线工况',
+        inlet_flow: r.v_in_ms != null ? `${r.v_in_ms} m/s` : (r.mass_in_kgs != null ? `${r.mass_in_kgs} kg/s` : ''),
+        delta_p_pa: r.delta_p_pa != null ? r.delta_p_pa : '',
+        v_max_ms: r.v_max_ms != null ? r.v_max_ms : '',
+        outlet_scalar: r.species_out != null ? `${r.species_field || '组分'}=${r.species_out}` : '',
+        verdict: '流场稳定',
+      });
+      renderFluentBasket();
+      toast('已提取在线 Fluent 指标入篮');
+    } else { toast('提取失败：' + ((r && r.error) || 'Fluent 未连接')); }
+  }catch(e){ toast('提取异常：' + e); }
+}
+function addManualFluentRow(){
+  FLUENT_BASKET.push({ case_name: `流体工况 ${FLUENT_BASKET.length + 1}`, inlet_flow: '', delta_p_pa: '', v_max_ms: '', outlet_scalar: '', verdict: '流场稳定' });
+  renderFluentBasket();
+}
+function updateFlBasket(i, k, v){ if(FLUENT_BASKET[i]) FLUENT_BASKET[i][k] = v; }
+function removeFlBasket(i){ FLUENT_BASKET.splice(i, 1); renderFluentBasket(); }
+function renderFluentBasket(){
+  const tb = $('flBasketBody');
+  if(!FLUENT_BASKET.length){
+    tb.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:12px">暂无 Fluent 工况：点「提取在线 Fluent 指标入篮」或「手动新增工况行」</td></tr>`;
+    return;
+  }
+  tb.innerHTML = FLUENT_BASKET.map((c, i) => `<tr>` +
+    `<td><input type="text" value="${esc(c.case_name)}" style="width:100%" oninput="updateFlBasket(${i},'case_name',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.inlet_flow)}" placeholder="如 0.8 m/s" style="width:100%" oninput="updateFlBasket(${i},'inlet_flow',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.delta_p_pa)}" style="width:100%" oninput="updateFlBasket(${i},'delta_p_pa',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.v_max_ms)}" style="width:100%" oninput="updateFlBasket(${i},'v_max_ms',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.outlet_scalar)}" placeholder="如 V5+=0.82" style="width:100%" oninput="updateFlBasket(${i},'outlet_scalar',this.value)"></td>` +
+    `<td><input type="text" value="${esc(c.verdict)}" style="width:100%" oninput="updateFlBasket(${i},'verdict',this.value)"></td>` +
+    `<td><button class="btn sm" onclick="removeFlBasket(${i})">删</button></td></tr>`).join('');
+}
+
+/* ==================== 一键 AI 截云图 + 分析并生成 Word 报告 ==================== */
+async function _runAiReportJob(payload, eng, btnId, boxId, btnIdleHtml){
+  const btn = $(btnId), box = $(boxId);
+  btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>AI 正在按章截云图并分析撰写…';
+  box.innerHTML = `<div style="padding:11px 13px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:12.5px">` +
+    `<b><span data-ico="clock"></span>正在把各章截图需求、实测数据与定制要求发给本机直连 AI…</b><div id="${boxId}_prog" style="margin-top:4px;color:#334155">启动任务中…</div></div>`;
+  try{
+    const start = await api('/api/report/ai_generate', {method:'POST', body: JSON.stringify(payload)});
+    if(!start || !start.ok || !start.job_id){
+      box.innerHTML = `<div class="tag err">提交失败：${esc((start && start.error) || '未知错误')}</div>`;
+      return;
+    }
+    const deadline = Date.now() + 360000;
+    while(Date.now() < deadline){
+      await new Promise(r => setTimeout(r, 1200));
+      const st = await api('/api/report/ai_status?job_id=' + encodeURIComponent(start.job_id));
+      if(!st || !st.ok) break;
+      const progEl = $(boxId + '_prog');
+      if(progEl) progEl.textContent = st.progress || 'AI 正在处理中…';
+      // 若后台刚自动补拍了某章的图，同步刷新到页面章内缩略图！
+      if(st.captured_chapters && typeof st.captured_chapters === 'object'){
+        let updated = false;
+        const arr = _getChapters(eng);
+        for(const [k, imgs] of Object.entries(st.captured_chapters)){
+          const idx = parseInt(k, 10);
+          if(arr[idx] && (!arr[idx].images || !arr[idx].images.length) && Array.isArray(imgs) && imgs.length){
+            arr[idx].images = imgs;
+            updated = true;
+          }
+        }
+        if(updated) renderChapters(eng);
+      }
+      if(st.status === 'done' && st.result){
+        const r = st.result;
+        const aud = r.audit || {checks: []};
+        box.innerHTML =
+          `<div style="padding:12px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac">` +
+            `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">` +
+              `<b style="color:#166534;font-size:13.5px"><span data-ico="checkCir"></span>已由 ${esc(st.ai_agent || 'AI')} 完成深度分析并生成 Word 报告（${r.chapter_count||0} 章 · ${r.figure_count} 张图 · ${r.case_count} 个工况）</b>` +
+              `<a class="btn primary sm" href="${esc(r.download_url)}"><span data-ico="download"></span>下载 ${esc(r.filename)}</a>` +
+            `</div>` +
+            (st.ai_preview ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;font-weight:700;color:#1e3a8a"><span data-ico="sparkle"></span>查看 ${esc(st.ai_agent || 'AI')} 撰写的各章分析摘要</summary><pre style="margin:6px 0 0;padding:8px 10px;border-radius:7px;background:#fff;border:1px solid #cbd5e1;font-size:11.5px;white-space:pre-wrap;color:#1e293b">${esc(st.ai_preview)}</pre></details>` : '') +
+            `<div class="audit-grid">` +
+              (aud.checks || []).map(c => `<div class="audit-item ${c.pass?'pass':'fail'}"><b><span data-ico="${c.pass?'check':'x'}"></span>${esc(c.name)}</b><div style="margin-top:2px;font-size:11.5px">${esc(c.detail)}</div></div>`).join('') +
+            `</div></div>`;
+        loadHistoryFiles();
+        toast(`${st.ai_agent || 'AI'} 已完成分析并生成 Word 报告！`);
+        return;
+      }
+      if(st.status === 'error'){
+        box.innerHTML = `<div style="padding:10px 12px;border-radius:9px;background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;font-size:12.5px"><b>AI 生成失败：</b>${esc(st.error || '未知错误')}（可点右侧「仅本地模板速出」）</div>`;
+        return;
+      }
+    }
+  }catch(e){
+    box.innerHTML = `<div class="tag err">异常：${esc(e)}</div>`;
+  }finally{
+    btn.disabled = false; btn.innerHTML = btnIdleHtml;
+  }
+}
+
+function _buildMechReportPayload(){
+  const cfg = getAllowConfig();
+  return {
+    solver_type: 'mechanical',
+    pid: ACTIVE_PID,
+    target_ai: $('mechAiTarget').value || 'auto',
+    auto_capture_missing_shots: $('chkAutoCaptureMech').checked,
+    report_mode: $('repMode').value || 'universal',
+    project_name: $('repProjName').value.trim() || '结构仿真模型',
+    title_template: $('repTitleTpl').value.trim(),
+    material_name: cfg.material_name, yield_mpa: cfg.yield_mpa, safety_factor: cfg.safety_factor, allowable_mpa: cfg.allowable_mpa,
+    user_requirements: ($('userReqInp').value || '').trim(),
+    active_loads: CURRENT_SUMMARY ? (CURRENT_SUMMARY.active_loads || []) : [],
+    red_zones: window.REPORT_STATE ? window.REPORT_STATE.last_red_zones : null,
+    total_nodes: parseInt($('repNodes').value, 10) || 0,
+    total_elements: parseInt($('repElems').value, 10) || 0,
+    use_custom_chapters: true,
+    custom_chapters: MECH_CHAPTERS,
+    cases: CASE_BASKET,
+  };
+}
+async function generateWordReportWithAI(){
+  if(!MECH_CHAPTERS.length){ toast('请至少保留一个章节'); return; }
+  await _runAiReportJob(_buildMechReportPayload(), 'mechanical', 'btnGenWord', 'wordResultBox', '<span data-ico="sparkle"></span>一键 AI 截云图并生成报告');
+}
+async function generateWordReportLocal(){
+  if(!MECH_CHAPTERS.length){ toast('请至少保留一个章节'); return; }
+  const btn = $('btnGenWordLocal');
+  btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>生成中…';
+  try{
+    const r = await api('/api/solve/generate_report', {method:'POST', body: JSON.stringify(_buildMechReportPayload())});
+    if(r && r.ok){
+      const aud = r.audit || {checks: []};
+      $('wordResultBox').innerHTML =
+        `<div style="padding:12px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac">` +
+          `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">` +
+            `<b style="color:#166534"><span data-ico="checkCir"></span>Word 报告已生成（${r.chapter_count||0} 章 · ${r.figure_count} 张图）</b>` +
+            `<a class="btn primary sm" href="${esc(r.download_url)}"><span data-ico="download"></span>下载 ${esc(r.filename)}</a>` +
+          `</div><div class="audit-grid">` +
+            (aud.checks||[]).map(c => `<div class="audit-item ${c.pass?'pass':'fail'}"><b><span data-ico="${c.pass?'check':'x'}"></span>${esc(c.name)}</b><div style="margin-top:2px;font-size:11.5px">${esc(c.detail)}</div></div>`).join('') +
+          `</div></div>`;
+      loadHistoryFiles();
+    } else { $('wordResultBox').innerHTML = `<div class="tag err">失败：${esc((r&&r.error)||'未知错误')}</div>`; }
+  }catch(e){ $('wordResultBox').innerHTML = `<div class="tag err">异常：${esc(e)}</div>`; }
+  finally{ btn.disabled = false; btn.innerHTML = '<span data-ico="zap"></span>仅本地模板速出'; }
+}
+
+function _buildFluentReportPayload(){
+  return {
+    solver_type: 'fluent',
+    target_ai: $('flAiTarget').value || 'auto',
+    auto_capture_missing_shots: $('chkAutoCaptureFl').checked,
+    project_name: $('flRepProjName').value.trim() || '流体域',
+    title_template: $('flRepTitleTpl').value.trim(),
+    surfaces: $('flSurfacesInp').value.trim(),
+    inlet_zone: $('flInletInp').value.trim(),
+    species_field: $('flSpeciesInp').value.trim(),
+    turbulence: $('flRepTurb').value.trim(),
+    user_requirements: ($('userReqInp').value || '').trim(),
+    use_custom_chapters: true,
+    custom_chapters: FL_CHAPTERS,
+    cases: FLUENT_BASKET,
+  };
+}
+async function generateFluentWordWithAI(){
+  if(!FL_CHAPTERS.length){ toast('请至少保留一个章节'); return; }
+  await _runAiReportJob(_buildFluentReportPayload(), 'fluent', 'btnGenFlWord', 'flWordResultBox', '<span data-ico="sparkle"></span>一键 AI 截云图并生成 Fluent 报告');
+}
+async function generateFluentWordLocal(){
+  if(!FL_CHAPTERS.length){ toast('请至少保留一个章节'); return; }
+  const btn = $('btnGenFlWordLocal');
+  btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>生成中…';
+  try{
+    const r = await api('/api/fluent/report/generate', {method:'POST', body: JSON.stringify(_buildFluentReportPayload())});
+    if(r && r.ok){
+      const aud = r.audit || {checks: []};
+      $('flWordResultBox').innerHTML =
+        `<div style="padding:12px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac">` +
+          `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">` +
+            `<b style="color:#166534"><span data-ico="checkCir"></span>Fluent Word 报告已生成（${r.chapter_count||0} 章 · ${r.figure_count} 张图）</b>` +
+            `<a class="btn primary sm" href="${esc(r.download_url)}"><span data-ico="download"></span>下载 ${esc(r.filename)}</a>` +
+          `</div><div class="audit-grid">` +
+            (aud.checks||[]).map(c => `<div class="audit-item ${c.pass?'pass':'fail'}"><b><span data-ico="${c.pass?'check':'x'}"></span>${esc(c.name)}</b><div style="margin-top:2px;font-size:11.5px">${esc(c.detail)}</div></div>`).join('') +
+          `</div></div>`;
+      loadHistoryFiles();
+    } else { $('flWordResultBox').innerHTML = `<div class="tag err">失败：${esc((r&&r.error)||'未知错误')}</div>`; }
+  }catch(e){ $('flWordResultBox').innerHTML = `<div class="tag err">异常：${esc(e)}</div>`; }
+  finally{ btn.disabled = false; btn.innerHTML = '<span data-ico="zap"></span>仅本地模板速出'; }
+}
+
+/* ==================== TAB 2：红区自动取点 ==================== */
+async function runRedZones(){
+  if(!ACTIVE_PID){ toast('请先选择 Mechanical 实例'); return; }
+  const cfg = getAllowConfig();
+  const btn = $('btnRunRedZones');
+  btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>3D NMS 聚类与打标中…';
+  try{
+    const r = await api('/api/solve/red_zones', {
+      method:'POST',
+      body: JSON.stringify({
+        pid: ACTIVE_PID,
+        project: window.ACTIVE_INST ? window.ACTIVE_INST.project : '结构模型',
+        result_oid: $('rzTargetResult').value ? parseInt($('rzTargetResult').value, 10) : null,
+        material_name: cfg.material_name, yield_mpa: cfg.yield_mpa, safety_factor: cfg.safety_factor, allowable_mpa: cfg.allowable_mpa,
+        min_dist_mm: parseFloat($('rzMinDist').value) || 185,
+        bottom_thresh_mm: parseFloat($('rzBottomThresh').value) || 130,
+        max_ext: parseInt($('rzMaxExt').value, 10) || 16,
+        max_int: parseInt($('rzMaxInt').value, 10) || 12,
+        export_images: $('rzExportImgs').checked,
+        export_package: $('rzExportPkg').checked,
+      }),
+    });
+    if(r && r.ok){
+      window.REPORT_STATE.last_red_zones = r;
+      const pts = r.points || [];
+      $('rzSummaryBox').innerHTML = `<span class="tag ok">提取完成</span> 材料 <b>${esc(cfg.material_name)}</b> 许用阈值 <b>${r.allowable_mpa} MPa</b>：超限 <b>${r.total_over_nodes}</b> 点 → 聚类 <b>${pts.length}</b> 个独立红区（外部 ${r.ext_count} / 内部 ${r.int_count}）。`;
+      const pkg = r.package || {};
+      $('rzDownloads').innerHTML = (pkg.docx_url ? `<a class="btn primary sm" href="${esc(pkg.docx_url)}"><span data-ico="download"></span>下载图文对照版 Word</a>` : '') +
+        (pkg.csv_url ? `<a class="btn ok sm" href="${esc(pkg.csv_url)}"><span data-ico="chart"></span>下载全量明细 CSV</a>` : '');
+      $('rzGallery').innerHTML = (r.exported_images || []).map(it =>
+        `<div class="shot-card"><img src="${esc(it.url)}" onclick="openLightbox('${esc(it.url)}','${esc(it.title)}')"><div class="shot-info"><div class="shot-title">${esc(it.title)}</div><div class="shot-meta"><span>${esc(it.filename)}</span><span class="tag warn">${it.label_count||0} 标签</span></div></div></div>`
+      ).join('');
+      $('rzTableBox').innerHTML = pts.length ? `<table><thead><tr><th>点号</th><th>分区</th><th>归属</th><th>自动部位描述</th><th>坐标(mm)</th><th class="num">应力(MPa)</th><th class="num">倍数</th></tr></thead><tbody>` +
+        pts.map(p => `<tr><td><b>${esc(p.label)}</b></td><td><span class="tag ${p.zone==='internal'?'info':'warn'}">${esc(p.zone_cn)}</span></td><td>${esc(p.tank)}</td><td>${esc(p.desc)}</td><td style="font-family:Consolas,monospace">(${p.x_mm}, ${p.y_mm}, ${p.z_mm})</td><td class="num" style="font-weight:700;color:${p.ratio>=2?'#dc2626':'#b45309'}">${p.stress_mpa}</td><td class="num">${p.ratio}x</td></tr>`).join('') + `</tbody></table>`
+        : `<div style="padding:14px;text-align:center;color:#16a34a;font-weight:600"><span data-ico="checkCir"></span>未检出超过 ${r.allowable_mpa} MPa 的超许用节点。</div>`;
+      loadHistoryFiles();
+    } else { $('rzSummaryBox').innerHTML = `<span class="tag err">提取失败</span> ${esc((r&&r.error)||'未知错误')}`; }
+  }catch(e){ $('rzSummaryBox').innerHTML = `<span class="tag err">异常</span> ${esc(e)}`; }
+  finally{ btn.disabled = false; btn.innerHTML = '<span data-ico="target"></span>一键提取红区并生成图文对照包'; }
+}
+
+async function loadHistoryFiles(){
+  try{
+    const r = await api('/api/reports/list');
+    const items = (r && r.items) || [];
+    const box = $('historyFilesBox');
+    if(!items.length){ box.innerHTML = `<div class="muted" style="padding:12px;text-align:center">暂无历史导出文件</div>`; return; }
+    box.innerHTML = `<table><thead><tr><th>文件名</th><th>子目录</th><th class="num">大小</th><th>生成时间</th><th>操作</th></tr></thead><tbody>` +
+      items.slice(0, 30).map(it => {
+        const u = '/api/reports/file?path=' + encodeURIComponent(it.rel);
+        const dir = it.rel.includes('/') ? it.rel.split('/').slice(0, -1).join('/') : 'reports/';
+        return `<tr><td><b>${esc(it.name)}</b></td><td class="muted" style="font-family:Consolas,monospace">${esc(dir)}</td><td class="num">${it.size_kb} KB</td><td class="muted">${esc(it.mtime_str)}</td>` +
+          `<td>${it.ext==='.png'?`<button class="btn sm" onclick="openLightbox('${esc(u)}','${esc(it.name)}')">预览</button> `:''}<a class="btn sm ok" href="${esc(u+'&download=1')}">下载</a></td></tr>`;
+      }).join('') + `</tbody></table>`;
+  }catch(e){}
+}
+
+recalcAllowable();
+_setChapters('mechanical', _presetChapters('mechanical', 'universal'));
+_setChapters('fluent', _presetChapters('fluent', 'tank'));
+renderChapters('mechanical');
+renderChapters('fluent');
+loadSchemes().then(() => { refreshInstances(true); loadHistoryFiles(); });
+</script>
+</body>
+</html>

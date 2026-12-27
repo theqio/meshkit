@@ -106,12 +106,226 @@ def _gap(a, b):
     return math.sqrt(gx * gx + gy * gy + gz * gz)
 
 
+ZUP_REBAR_TANK_GROUPS = (
+    "储罐内层PE壳体_18mm",
+    "储罐外层包钢壳体_5-12mm",
+    "集装箱角件_厚壁铸件",
+    "主骨架100方管梁柱_6mm",
+    "主骨架H型钢梁_7.5mm",
+    "主骨架矩形管与门楣_5-6mm",
+    "集装箱底板_5-8mm大平板",
+    "电堆主支撑H型钢与端板_7-9mm",
+    "顶部横撑合并梁_3-4mm",
+    "储罐限位耳板与侧支架_6-7mm",
+    "储罐固定板与槽轨_4-6mm",
+    "限位三角加强筋_5-6mm小板",
+    "侧壁厚平板_5mm",
+    "侧端盖与百叶门框_3mm钣金",
+    "薄壁门框与密封板_1.5-2mm",
+)
+
+
+def _is_zup_rebar_tank_mech(bodies):
+    """严格区分 10 尺 Z-up 双层包钢钢筋储罐集装箱，与 40 尺 Y-up 集装箱 / 单体储罐彻底隔离。"""
+    if not bodies or len(bodies) < 20:
+        return False
+    xs, ys, zs = [], [], []
+    hits = 0
+    markers = (
+        "tankp_pe", "tankn_pe", "tankp_steeljacket", "tankn_steeljacket",
+        "01a_储罐内层pe壳体", "01d_储罐外层包钢壳体", "02_储罐限位与承托件",
+        "03a_集装箱主骨架梁柱", "04_上部电堆主支撑架", "电堆支架支撑件",
+        "罐体侧限位支架", "罐固定板12", "罐固定板13", "侧端盖1",
+        "储罐内层pe壳体_18mm", "储罐外层包钢壳体_5-12mm", "主骨架100方管梁柱_6mm",
+    )
+    for b in bodies:
+        nm = (b.get("name") or "").lower()
+        if any(m in nm for m in markers):
+            hits += 1
+        bx = _box(b)
+        xs.extend((bx[0], bx[1]))
+        ys.extend((bx[2], bx[3]))
+        zs.extend((bx[4], bx[5]))
+    if hits < 2:
+        return False
+    span_x = (max(xs) - min(xs)) if xs else 0.0
+    span_z = (max(zs) - min(zs)) if zs else 0.0
+    # 40ft container has span_x > 6000 mm; 10ft Z-up rebar tank has span_x < 5500 & span_z > 2000
+    if span_x > 5500.0:
+        return False
+    return span_z > 1800.0 or hits >= 4
+
+
+def _classify_zup_rebar_body(b):
+    """按「结构功能 + 尺寸规格 + 壁厚/网格特征」把 10 尺双层包钢储罐集装箱的每个体精准归类（15组，零「其他」，幂等兼容重命名后体名）。"""
+    full = (b.get("name") or "").strip()
+    leaf = full.split("\\")[-1].split("/")[-1].strip()
+    low = full.lower()
+    llow = leaf.lower()
+    d = _dims(b)  # sorted [d_min, d_mid, d_max] in mm
+    d0, d1, d2 = d[0], d[1], d[2]
+    vol = float(b.get("vol") or 0.0)
+    fill = vol / max(1.0, float(d0 * d1 * d2))
+
+    # 0) 幂等兼容：若体名已按 15 组标准前缀重命名，直接命中
+    for gname in ZUP_REBAR_TANK_GROUPS:
+        if leaf.startswith(gname) or full.startswith(gname):
+            return gname
+
+    # 1) 储罐内层 PE 壳体 (18mm, 2056x1893x1306)
+    if "tankp_pe" in llow or "tankn_pe" in llow or ("01a_" in low and d2 > 1500):
+        return "储罐内层PE壳体_18mm"
+
+    # 2) 储罐外层包钢壳体 (5/12mm, 2194x1910x1350)
+    if "steeljacket" in llow or ("01d_" in low and d2 > 1500):
+        return "储罐外层包钢壳体_5-12mm"
+
+    # 3) 集装箱角件 (178x162x125, t=16.6mm 厚壁铸件)
+    if "corner casting" in llow or "角件" in llow:
+        return "集装箱角件_厚壁铸件"
+
+    # 4) 限位三角加强筋 (5-6mm 纯平面小三角板: 5x46x64, 5x120x150, 6x80x80)
+    if (
+        "lugrib" in llow
+        or "凸台-拉伸1" in llow
+        or "角撑板" in llow
+        or ("罐固定板" in llow and ("solid2" in llow or "solid3" in llow or "阵列(线性)1" in llow))
+        or ("罐体侧限位支架" in llow and "solid2" in llow)
+        or (llow in ("tankp_solid56", "tankp_solid58", "tankp_solid59"))
+        or (d0 <= 7 and d1 <= 130 and d2 <= 165 and 0.35 <= fill <= 0.65)
+    ):
+        return "限位三角加强筋_5-6mm小板"
+
+    # 5) 储罐限位耳板与侧支架 (6-7mm 传力限位座: 64x72x144, 120x130x135, 110x145x200)
+    if (
+        "罐上限位板" in llow
+        or "罐体侧限位支架" in llow
+        or "罐体本体限位" in llow
+        or any(k in llow for k in ("tankn_solid29", "tankn_solid31", "tankn_solid32",
+                                   "tankp_solid52", "tankp_solid54", "tankp_solid55"))
+    ):
+        return "储罐限位耳板与侧支架_6-7mm"
+
+    # 6) 储罐固定板与槽轨 (4-6mm 长条形 900~973mm)
+    if "罐固定板" in llow or "罐限位" in llow:
+        return "储罐固定板与槽轨_4-6mm"
+
+    # 7) 薄壁门框与密封板 (1.4-2.0mm 全模型最薄钣金，单独控网防畸变)
+    if (
+        "密封板" in llow
+        or "门1框" in llow
+        or "门2框" in llow
+        or "侧盖板门框" in llow
+    ):
+        return "薄壁门框与密封板_1.5-2mm"
+
+    # 8) 顶部横撑合并梁 (3-4mm 带端板方管)
+    if "上部支撑件" in llow or llow.startswith("支撑件0") or "05a_" in low:
+        return "顶部横撑合并梁_3-4mm"
+
+    # 9) 电堆主支撑H型钢与端板 (6.5-10mm)
+    if "电堆支架" in llow or "04_" in low:
+        return "电堆主支撑H型钢与端板_7-9mm"
+
+    # 10) 集装箱底板大平板 (5-8mm: Bottom plate, Lower plate middle/side, H梁5mm封板)
+    if (
+        "bottom plate" in llow
+        or "lower plate" in llow
+        or ("h-100" in llow and ("solid2" in llow or "solid3" in llow))
+        or (d0 <= 9 and d2 >= 2000 and fill >= 0.85)
+    ):
+        return "集装箱底板_5-8mm大平板"
+
+    # 11) 主骨架H型钢梁 (7.5mm, H-100x100)
+    if "h-100" in llow or "h100" in llow:
+        return "主骨架H型钢梁_7.5mm"
+
+    # 12) 主骨架100方管梁柱 (6mm, 100x100x572~2719)
+    if (
+        "方管_100" in llow
+        or "矩形管100x100" in llow
+        or (95 <= d0 <= 105 and 95 <= d1 <= 105 and d2 >= 500 and fill < 0.35)
+    ):
+        return "主骨架100方管梁柱_6mm"
+
+    # 13) 主骨架矩形管与门楣 (5-6mm: 50x100x2322, 100x50x5, 70x50x5, 门楣)
+    if (
+        "方管_50" in llow
+        or "100x50" in llow
+        or "70x50" in llow
+        or "门楣" in llow
+    ):
+        return "主骨架矩形管与门楣_5-6mm"
+
+    # 14) 侧壁厚平板 (5mm: 侧端盖2, 侧端盖2_Upper, 侧端盖4)
+    if "侧端盖2" in llow or "侧端盖4" in llow:
+        return "侧壁厚平板_5mm"
+
+    # 15) 侧端盖与百叶门框 (3mm钣金: 侧端盖1, F1, F2, 百叶门框, 线束罩)
+    if (
+        "侧端盖1" in llow
+        or llow in ("f1", "f2")
+        or "百叶门框" in llow
+        or "线束罩" in llow
+    ):
+        return "侧端盖与百叶门框_3mm钣金"
+
+    # ---- 纯几何兜底（适配未来同类 10 尺双层储罐改名模型）----
+    if d2 >= 1800 and d1 >= 1200 and d0 >= 1000:
+        return "储罐外层包钢壳体_5-12mm" if d2 >= 2080 else "储罐内层PE壳体_18mm"
+    if d0 <= 9 and d1 >= 250 and d2 >= 500:
+        return "集装箱底板_5-8mm大平板" if d2 >= 1800 else "侧壁厚平板_5mm"
+    if d0 <= 7 and d2 <= 200:
+        return "限位三角加强筋_5-6mm小板"
+    if 95 <= d0 <= 105 and 95 <= d1 <= 105 and d2 >= 400:
+        return "主骨架100方管梁柱_6mm"
+    if 45 <= d0 <= 155 and 65 <= d1 <= 155 and d2 >= 600:
+        return "主骨架矩形管与门楣_5-6mm"
+    if d0 <= 45 and d2 >= 700:
+        return "侧端盖与百叶门框_3mm钣金"
+    return "储罐限位耳板与侧支架_6-7mm"
+
+
+def _recognize_zup_rebar_tank(bodies):
+    """10 尺双层包钢储罐集装箱专用 2 阶段识别分组（15组，直接对接 Mechanical Mesh 控制）。"""
+    pred = {}
+    for b in bodies:
+        n = b.get("name")
+        if n:
+            pred[n] = _classify_zup_rebar_body(b)
+    # 仍尊重用户手工覆盖（仅覆盖指向当前有效组或用户新建组的条目）
+    ov = _load_json(OVERRIDE_PATH, {})
+    for n, lab in ov.items():
+        if n in pred and lab:
+            pred[n] = lab
+    # 按 15 组逻辑顺序排布，便于 Mechanical 与 MeshKit UI 阅读与逐组控网
+    groups = {}
+    for gname in ZUP_REBAR_TANK_GROUPS:
+        members = [n for n, lab in pred.items() if lab == gname]
+        if members:
+            groups[gname] = members
+    for n, lab in pred.items():
+        if lab not in groups:
+            groups.setdefault(lab, []).append(n)
+    for g in _load_json(CUSTOM_PATH, []):
+        groups.setdefault(g, [])
+    return {
+        "ok": True,
+        "model_type": "zup_rebar_tank",
+        "total": len(pred),
+        "groups": groups,
+        "group_count": len(groups),
+    }
+
+
 def recognize(bodies, extra=None):
     """bodies: list_bodies 返回的体列表 → {部位: [体名]} + 置信度信息
        extra: {类别: [尺寸签名]} 额外规则（来自勾选的知识包）
     """
     # 被抑制的体也要纳入识别（否则会显示不全），只是标记出来
     bodies = list(bodies or [])
+    if _is_zup_rebar_tank_mech(bodies):
+        return _recognize_zup_rebar_tank(bodies)
     names = [b.get("name") for b in bodies]
     dmap = {b.get("name"): b for b in bodies}
     box = {b.get("name"): _box(b) for b in bodies}

@@ -1,0 +1,322 @@
+{
+  "case_name": "tank_v5_v4",
+  "general": {
+    "solver_type": "pressure-based",
+    "velocity_formulation": "absolute",
+    "time_mode": "steady",
+    "mesh_check": true,
+    "scale_info": true,
+    "gravity_enabled": true,
+    "gravity_axis": "-Y",
+    "gx": 0.0,
+    "gy": -9.81,
+    "gz": 0.0,
+    "operating_pressure_pa": 101325,
+    "operating_density_enabled": true,
+    "operating_density": 0
+  },
+  "models": {
+    "viscous_model": "ke-standard",
+    "ke_wall_treatment": "scalable-wall-functions",
+    "species_enabled": true,
+    "inlet_diffusion": true,
+    "energy_enabled": false
+  },
+  "materials": {
+    "v5": {
+      "name": "v5+",
+      "formula": "v5",
+      "density": 1350,
+      "viscosity": 0.0044,
+      "molecular_weight": 157,
+      "cp": 3200,
+      "thermal_conductivity": 0.55
+    },
+    "v4": {
+      "name": "v4+",
+      "formula": "v4",
+      "density": 1350,
+      "viscosity": 0.0044,
+      "molecular_weight": 157,
+      "cp": 3200,
+      "thermal_conductivity": 0.55
+    },
+    "mixture": {
+      "name": "v5-v4-mixture",
+      "density_law": "volume-weighted-mixing-law",
+      "viscosity_law": "mass-weighted-mixing-law",
+      "mass_diffusivity": 1e-09
+    }
+  },
+  "zones": {
+    "fluid_zone": "fff_fluid_domain",
+    "tank_volume_m3": 15.226,
+    "manual_geo_override": false,
+    "domain_bbox_mm": {
+      "x_min": -1463.6,
+      "x_max": 1446.4,
+      "y_min": -1253.8,
+      "y_max": 1260.0,
+      "z_min": 1496.0,
+      "z_max": 3704.0
+    },
+    "zone_centroids_mm": {
+      "inlet": {
+        "x_mm": -919.7,
+        "y_mm": 959.1,
+        "z_mm": 3536.0
+      },
+      "outlet": {
+        "x_mm": -1019.6,
+        "y_mm": 619.2,
+        "z_mm": 3536.0
+      },
+      "small_holes": {
+        "x_mm": 12.4,
+        "y_mm": -1201.1,
+        "z_mm": 2593.8
+      },
+      "front_ports": {
+        "x_mm": -895.0,
+        "y_mm": 812.5,
+        "z_mm": 3227.6
+      },
+      "pipe_inner_wall": {
+        "x_mm": -158.6,
+        "y_mm": -916.4,
+        "z_mm": 2860.2
+      },
+      "pipe_outer_wall": {
+        "x_mm": -141.7,
+        "y_mm": -957.6,
+        "z_mm": 2847.5
+      }
+    },
+    "inlet": {
+      "name": "inlet",
+      "bc_type": "velocity-inlet",
+      "input_mode": "flow_rate",
+      "flow_rate_m3h": 36,
+      "diameter_mm": 141.94,
+      "velocity_ms": 0.63198,
+      "mass_flow_kgs": 13.5,
+      "turb_intensity_pct": 5,
+      "v5_mass_fraction": 1.0
+    },
+    "outlet": {
+      "name": "outlet",
+      "bc_type": "pressure-outlet",
+      "gauge_pressure_pa": 0,
+      "diameter_mm": 81.29,
+      "backflow_turb_intensity_pct": 5,
+      "backflow_v5_fraction": 0.0
+    },
+    "wall_zones": [
+      "wall-fff_fluid_domain",
+      "small_holes",
+      "front_ports",
+      "pipe_inner_wall",
+      "pipe_outer_wall",
+      "fluid_outer_wall"
+    ]
+  },
+  "solution": {
+    "pv_coupling": "coupled",
+    "pseudo_transient": true,
+    "pseudo_timescale_factor": 1,
+    "discretization": "second-order",
+    "use_default_urf": true,
+    "urf_pressure": 0.3,
+    "urf_momentum": 0.5,
+    "urf_turbulence": 0.6,
+    "urf_species": 0.8,
+    "residual_continuity": 0.0001,
+    "residual_velocity": 0.0001,
+    "residual_turbulence": 0.0001,
+    "residual_species": 1e-05,
+    "monitors": {
+      "io_pressure": true,
+      "io_v5": true,
+      "mass_balance": true,
+      "v5_tank_avg": false,
+      "v5_tank_min": false
+    },
+    "auto_points_count": 0,
+    "auto_points_mode": "3d",
+    "auto_lines_count": 9,
+    "auto_line_axis": "auto",
+    "feature_planes": {
+      "bottom_pipe": true,
+      "io_plane": true
+    },
+    "auto_planes_count": 0,
+    "auto_plane_axis": "vertical",
+    "auto_planes_monitor": true,
+    "monitor_points": [],
+    "monitor_lines": [
+      {
+        "name": "line-1",
+        "x0_mm": -1434.5,
+        "y0_mm": -1128.1,
+        "z0_mm": 1606.4,
+        "x1_mm": 1417.3,
+        "y1_mm": -1128.1,
+        "z1_mm": 1606.4,
+        "height_pct": 5.0,
+        "grid_tag": "L1/3 · Z1/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-2",
+        "x0_mm": -1434.5,
+        "y0_mm": -1128.1,
+        "z0_mm": 2600.0,
+        "x1_mm": 1417.3,
+        "y1_mm": -1128.1,
+        "z1_mm": 2600.0,
+        "height_pct": 5.0,
+        "grid_tag": "L1/3 · Z2/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-3",
+        "x0_mm": -1434.5,
+        "y0_mm": -1128.1,
+        "z0_mm": 3593.6,
+        "x1_mm": 1417.3,
+        "y1_mm": -1128.1,
+        "z1_mm": 3593.6,
+        "height_pct": 5.0,
+        "grid_tag": "L1/3 · Z3/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-4",
+        "x0_mm": -1434.5,
+        "y0_mm": 3.1,
+        "z0_mm": 1606.4,
+        "x1_mm": 1417.3,
+        "y1_mm": 3.1,
+        "z1_mm": 1606.4,
+        "height_pct": 50.0,
+        "grid_tag": "L2/3 · Z1/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-5",
+        "x0_mm": -1434.5,
+        "y0_mm": 3.1,
+        "z0_mm": 2600.0,
+        "x1_mm": 1417.3,
+        "y1_mm": 3.1,
+        "z1_mm": 2600.0,
+        "height_pct": 50.0,
+        "grid_tag": "L2/3 · Z2/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-6",
+        "x0_mm": -1434.5,
+        "y0_mm": 3.1,
+        "z0_mm": 3593.6,
+        "x1_mm": 1417.3,
+        "y1_mm": 3.1,
+        "z1_mm": 3593.6,
+        "height_pct": 50.0,
+        "grid_tag": "L2/3 · Z3/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-7",
+        "x0_mm": -1434.5,
+        "y0_mm": 1134.3,
+        "z0_mm": 1606.4,
+        "x1_mm": 1417.3,
+        "y1_mm": 1134.3,
+        "z1_mm": 1606.4,
+        "height_pct": 95.0,
+        "grid_tag": "L3/3 · Z1/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-8",
+        "x0_mm": -1434.5,
+        "y0_mm": 1134.3,
+        "z0_mm": 2600.0,
+        "x1_mm": 1417.3,
+        "y1_mm": 1134.3,
+        "z1_mm": 2600.0,
+        "height_pct": 95.0,
+        "grid_tag": "L3/3 · Z2/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      },
+      {
+        "name": "line-9",
+        "x0_mm": -1434.5,
+        "y0_mm": 1134.3,
+        "z0_mm": 3593.6,
+        "x1_mm": 1417.3,
+        "y1_mm": 1134.3,
+        "z1_mm": 3593.6,
+        "height_pct": 95.0,
+        "grid_tag": "L3/3 · Z3/3",
+        "layout": "3层×3排",
+        "span_axis": "X",
+        "field": "v5+"
+      }
+    ],
+    "monitor_planes": [
+      {
+        "name": "plane-bottom-pipe",
+        "plane_type": "zx-plane",
+        "normal_axis": "Y",
+        "coord_mm": -1201.1,
+        "desc": "底部布管水平面（按 small_holes 质心定位）",
+        "kind": "feature",
+        "field": "v5+"
+      },
+      {
+        "name": "plane-inlet-outlet",
+        "plane_type": "xy-plane",
+        "normal_axis": "Z",
+        "coord_mm": 3536.0,
+        "desc": "进出口中心共面 XY 截面（同时过 inlet 与 outlet 质心）",
+        "kind": "feature",
+        "field": "v5+"
+      }
+    ],
+    "init_method": "hybrid",
+    "patch_enabled": false,
+    "patch_v5_fraction": 0.0,
+    "steady_iterations": 500,
+    "transient_dt_s": 1,
+    "transient_steps": 300,
+    "transient_max_iter_per_step": 20,
+    "autosave_freq": 20,
+    "auto_run_calc": false,
+    "auto_write_case": false,
+    "monitor_layout_meta": {
+      "vertical_axis": "y",
+      "up_positive": true,
+      "has_bbox": true,
+      "lines_layout": "3层高 × 3排(Z) 沿X横穿",
+      "line_span_axis": "X"
+    }
+  }
+}

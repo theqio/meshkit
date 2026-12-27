@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "updated_at": 1797908805.7390149,
+  "schemes": [
+    {
+      "id": "general_static",
+      "name": "通用结构仿真方案（自适应任意载荷）",
+      "built_in": true,
+      "description": "适用于所有静力/压力/吊装/支撑/热力等常规仿真，自动读取模型真实载荷与结果，不假设存在加速度或静液压力。",
+      "load_signature": [
+        "Force",
+        "Pressure",
+        "StandardEarthGravity",
+        "FixedSupport",
+        "ThermalCondition"
+      ],
+      "keywords": [
+        "通用",
+        "静力",
+        "压力",
+        "吊装",
+        "支撑",
+        "结构",
+        "热",
+        "模态"
+      ],
+      "user_requirements": "按模型实际施加的载荷与边界条件客观呈现结构整体与关键部位的位移、应力结果，结合当前材料屈服强度与安全系数给出清晰的强度校核结论。",
+      "material_policy": {
+        "auto_read": true,
+        "material_name": "Q235",
+        "yield_mpa": 235.0,
+        "safety_factor": 1.25
+      },
+      "shot_kinds": [
+        "geometry",
+        "mesh",
+        "loads",
+        "total_stress",
+        "total_deform"
+      ],
+      "custom_shots": [],
+      "red_zone_policy": {
+        "enabled": true,
+        "target_match": "",
+        "min_dist_mm": 185.0,
+        "bottom_thresh_mm": 130.0,
+        "max_ext": 16,
+        "max_int": 12
+      },
+      "report_template": {
+        "mode": "universal",
+        "title_template": "{project}结构强度及位移仿真分析报告",
+        "simplify_desc": "计算前对三维几何模型进行合理工程简化，去除非承重小件与装饰特征，完整保留主承力结构及关键接触传力部位。",
+        "target_desc": "评估结构在设定载荷与边界条件下的形变位移及等效应力分布，并按当前材料许用应力完成强度校核。",
+        "forbidden_rules": [
+          "支座反力",
+          "优化建议",
+          "收敛曲线",
+          "接触清单"
+        ],
+        "strict_four_no": true
+      },
+      "usage_count": 0,
+      "updated_at": 0
+    },
+    {
+      "id": "marine_tank_accel",
+      "name": "海运储罐多工况方案（加速度 + 静液压力）",
+      "built_in": true,
+      "description": "适用于集装箱/包钢储罐海运多向加速度 + 静液压力工况，严格执行 578 面纯钢壳、静液压力纵切、内部 60% 水平剖切纯俯视与 6 列汇总表规范。",
+      "load_signature": [
+        "Acceleration",
+        "HydrostaticPressure"
+      ],
+      "keywords": [
+        "海运",
+        "储罐",
+        "集装箱",
+        "加速度",
+        "1.5g",
+        "0.75g",
+        "静液压力",
+        "包钢",
+        "钢壳"
+      ],
+      "user_requirements": "面向领导审阅的精简四章报告：严守“四不做”原则（不放支座反力表、不写发散性优化建议、不放冗余接触与收敛细节）；每工况 2 段文字 + 4 张高清云图（含无钢筋纯钢壳外部与内部俯视），文末附固定 6 列多工况对比表。",
+      "material_policy": {
+        "auto_read": true,
+        "material_name": "Q235",
+        "yield_mpa": 235.0,
+        "safety_factor": 1.25
+      },
+      "shot_kinds": [
+        "geometry",
+        "mesh",
+        "hydrostatic",
+        "total_stress",
+        "total_deform",
+        "shell_ext",
+        "shell_int"
+      ],
+      "custom_shots": [],
+      "red_zone_policy": {
+        "enabled": true,
+        "target_match": "纯钢壳",
+        "min_dist_mm": 185.0,
+        "bottom_thresh_mm": 130.0,
+        "max_ext": 16,
+        "max_int": 12
+      },
+      "report_template": {
+        "mode": "marine_tank",
+        "title_template": "{project}集装箱海运储罐应力及位移情况",
+        "simplify_desc": "计算前对集装箱与储罐模型进行工程简化，去除电气件、电堆及非承重附件，完整保留集装箱主框架、底板及与储罐发生接触限位的挡板、侧支架与加强筋结构。",
+        "target_desc": "评估海运水平 1.5g 与垂直 0.75g 惯性工况下的结构形变位移和应力情况（注：ANSYS 中设置的加速度方向与结构实际承受的惯性力方向相反）。",
+        "forbidden_rules": [
+          "支座反力",
+          "优化建议",
+          "收敛曲线",
+          "接触清单"
+        ],
+        "strict_four_no": true
+      },
+      "usage_count": 0,
+      "updated_at": 0
+    },
+    {
+      "id": "pressure_vessel",
+      "name": "承压容器/储罐内压静力方案（无加速度）",
+      "built_in": true,
+      "description": "适用于内压/水压试验/静液自重等无加速度承压分析，自动截取压力载荷剖切面、整体位移、整体应力与关键壳体应力。",
+      "load_signature": [
+        "Pressure",
+        "HydrostaticPressure",
+        "StandardEarthGravity"
+      ],
+      "keywords": [
+        "压力容器",
+        "内压",
+        "水压",
+        "耐压",
+        "承压",
+        "保压",
+        "罐体"
+      ],
+      "user_requirements": "重点呈现承压壳体在工作压力/试验压力下的膜应力与局部弯曲应力集中区，按当前材料与安全系数给出清晰的超限检查结论，精简干练不冗余。",
+      "material_policy": {
+        "auto_read": true,
+        "material_name": "Q355",
+        "yield_mpa": 355.0,
+        "safety_factor": 1.5
+      },
+      "shot_kinds": [
+        "geometry",
+        "mesh",
+        "loads",
+        "total_stress",
+        "total_deform"
+      ],
+      "custom_shots": [],
+      "red_zone_policy": {
+        "enabled": true,
+        "target_match": "",
+        "min_dist_mm": 150.0,
+        "bottom_thresh_mm": 130.0,
+        "max_ext": 16,
+        "max_int": 12
+      },
+      "report_template": {
+        "mode": "universal",
+        "title_template": "{project}承压强度及变形仿真分析报告",
+        "simplify_desc": "计算前对承压结构及支撑件进行合理几何简化，保留承压壳体、封头、法兰接管及主要加强筋特征。",
+        "target_desc": "评估结构在内压/静液及自重载荷作用下的整体变形与应力分布，按材料许用应力进行强度校核。",
+        "forbidden_rules": [
+          "支座反力",
+          "优化建议",
+          "收敛曲线",
+          "接触清单"
+        ],
+        "strict_four_no": true
+      },
+      "usage_count": 0,
+      "updated_at": 0
+    }
+  ]
+}

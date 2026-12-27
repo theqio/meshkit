@@ -1,0 +1,3 @@
+- insert:
+    - id: meshkit-relay
+      name: "dsh-plugin-meshkit-relay"

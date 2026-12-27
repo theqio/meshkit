@@ -1,0 +1,13 @@
+{
+  "name": "meshkit-ai",
+  "displayName": "MeshKit AI",
+  "version": "2.1.0",
+  "description": "ANSYS SpaceClaim / Mechanical / Fluent 全流程 CAE 自动化工作台插件，内置实时 3D 模型渲染视口（MCP App 侧栏/全页）、39 个本地 MCP 工程工具与 7 步操作守则。",
+  "logo": "assets/logo.svg",
+  "author": "MeshKit AI",
+  "suggestedPrompts": [
+    "打开 MeshKit 实时 3D 视口查看当前 SpaceClaim / Mechanical 模型",
+    "分析当前 Mechanical 模型的接触关系，识别重复与缺失接触并给出补建建议",
+    "诊断当前求解器收敛报错原因并给出可执行的自动修复方案"
+  ]
+}

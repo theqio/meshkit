@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshKit AI · 5 求解实时监控与报错诊断</title>
+<style>
+  :root{
+    --bg:#0d1218; --panel:#141b24; --panel2:#1b2430; --line:#27313f;
+    --fg:#e6edf3; --muted:#8b98a8; --accent:#2f81f7; --ok:#2ea043;
+    --warn:#d29922; --err:#f85149; --info:#38bdf8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:13.5px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:10px 18px;min-height:54px;
+         background:#141b24;border-bottom:1px solid #27313f;flex-wrap:wrap;
+         position:sticky;top:0;z-index:30}
+  header h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.3px;color:#e6edf3;
+            white-space:nowrap;line-height:1.2}
+  .mk-nav{display:inline-flex;align-items:center;gap:2px;background:#0b1017;
+          border:1px solid #27313f;border-radius:9px;padding:3px;flex-shrink:0}
+  .mk-nav a{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:6px;
+            font-size:13px;font-weight:500;line-height:1.2;color:#8b98a8;text-decoration:none;
+            white-space:nowrap;transition:background .15s,color .15s}
+  .mk-nav a:hover{color:#e6edf3;background:rgba(255,255,255,.05)}
+  .mk-nav a.active{background:#2f81f7;color:#fff;font-weight:600;box-shadow:0 1px 6px rgba(47,129,247,.35)}
+  .mk-nav .nav-step{display:inline-flex;align-items:center;justify-content:center;
+                    width:16px;height:16px;border-radius:50%;font-size:10.5px;font-weight:700;
+                    background:rgba(139,152,168,.18);color:inherit}
+  .mk-nav a.active .nav-step{background:rgba(255,255,255,.22);color:#fff}
+  .spacer{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#6b7280;margin-right:4px}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+  .dot.err{background:var(--err)}
+  .pill{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);
+        color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .btn{background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+       padding:6px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:inherit;
+       transition:background .12s,border-color .12s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;text-decoration:none}
+  .btn:hover:not(:disabled){background:#243040;border-color:#3a4a60}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.sm{padding:4px 9px;font-size:11.5px;border-radius:6px}
+  .muted{color:var(--muted);font-size:12px}
+  input[type=text],select{background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:6px;
+                          padding:4px 8px;font-size:12px;font-family:inherit;outline:none}
+  input:focus,select:focus{border-color:#007aff}
+
+  main{max-width:1680px;margin:0 auto;padding:14px 18px 80px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 15px;margin-bottom:12px}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;
+           padding-bottom:8px;border-bottom:1px solid rgba(15,23,42,.08);flex-wrap:wrap}
+  .card-title{font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px}
+
+  /* 多实例选择条 */
+  .inst-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:9px;margin-top:6px}
+  .inst-card{border:1px solid var(--line);border-radius:9px;padding:9px 11px;cursor:pointer;
+             background:#f8fafc;transition:border-color .15s,box-shadow .15s,transform .12s}
+  .inst-card:hover{border-color:#60a5fa;transform:translateY(-1px)}
+  .inst-card.selected{border:2px solid #007aff;background:#eff6ff;box-shadow:0 2px 12px rgba(0,122,255,.15)}
+  .inst-card.solving{border-color:#f59e0b;background:#fffbeb}
+  .inst-card.selected.solving{border:2px solid #d97706;background:#fef3c7}
+  .inst-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px}
+  .inst-proj{font-weight:700;font-size:13.5px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .inst-meta{font-size:11.5px;color:#475569;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .inst-wdir{font-size:11px;color:#64748b;font-family:Consolas,monospace;margin-top:4px;
+             overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* KPI & 图表栅格 */
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:12px}
+  @media (max-width:960px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+  .kpi .k{font-size:11.5px;color:var(--muted)}
+  .kpi .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .kpi .s{font-size:11px;color:var(--muted);margin-top:2px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+
+  .alarm-box{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+  .alarm{padding:7px 11px;border-radius:7px;font-size:12.5px;font-weight:600;border-left:4px solid #3b82f6;background:#eff6ff;color:#1e3a8a}
+  .alarm.error{border-left-color:#dc2626;background:#fef2f2;color:#991b1b}
+  .alarm.warn{border-left-color:#d97706;background:#fffbeb;color:#92400e}
+  .alarm.ok{border-left-color:#16a34a;background:#f0fdf4;color:#166534}
+
+  /* 报错精准定位与解决方案卡片 */
+  .diag-card.has-err{border:1.5px solid #fca5a5;box-shadow:0 4px 18px rgba(220,38,38,.08)}
+  .diag-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 11px;border-radius:8px;
+                margin-bottom:10px;font-size:12.5px;font-weight:600;background:#f8fafc;border:1px solid #e2e8f0;color:#1e293b}
+  .diag-summary.error{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
+  .diag-summary.warn{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+  .diag-summary.ok{background:#f0fdf4;border-color:#86efac;color:#166534}
+  .err-list{display:flex;flex-direction:column;gap:9px}
+  .err-item{border:1px solid #e2e8f0;border-left:4px solid #64748b;border-radius:9px;padding:10px 12px;background:#ffffff}
+  .err-item.error{border-left-color:#dc2626;background:#fffafa}
+  .err-item.warn{border-left-color:#d97706;background:#fffdf7}
+  .err-item.info{border-left-color:#3b82f6;background:#f8fbff}
+  .err-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .err-title{font-size:13.5px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .err-loc{padding:6px 9px;border-radius:7px;background:#f1f5f9;font-size:12px;color:#1e293b;margin-bottom:7px;
+           display:flex;flex-direction:column;gap:4px}
+  .err-loc-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .err-resolved{display:flex;flex-direction:column;gap:3px;margin-top:3px;padding-top:4px;border-top:1px dashed #cbd5e1}
+  .err-res-chip{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.8px;color:#0f172a}
+  .err-cause{font-size:12.3px;color:#334155;margin-bottom:6px;line-height:1.5}
+  .err-sols{margin:0;padding-left:18px;font-size:12.3px;color:#0f172a;line-height:1.55}
+  .err-sols li{margin-bottom:2px}
+  .err-raw{margin-top:6px;font:11.2px/1.45 Consolas,monospace;background:#f8fafc;border:1px solid #e2e8f0;
+           border-radius:6px;padding:6px 8px;color:#475569;white-space:pre-wrap;word-break:break-word}
+  .ai-diag-box{margin-top:10px;padding:11px 13px;border-radius:9px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e293b}
+  .ai-diag-pre{margin:6px 0 0;white-space:pre-wrap;font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+               font-size:12.5px;line-height:1.65;color:#0f172a}
+  .fix-panel{margin-top:10px;padding:11px 13px;border-radius:9px;background:#ffffff;border:1.5px solid #93c5fd;
+             box-shadow:0 2px 10px rgba(0,122,255,.07)}
+  .fix-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+          padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #e2e8f0}
+  .fix-list{display:flex;flex-direction:column;gap:8px}
+  .fix-card{border:1px solid #e2e8f0;border-radius:8px;padding:9px 11px;background:#f8fafc;transition:border-color .14s}
+  .fix-card.done{border-color:#86efac;background:#f0fdf4}
+  .fix-card.fail{border-color:#fca5a5;background:#fef2f2}
+  .fix-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .fix-reason{font-size:12px;color:#475569;margin:4px 0 5px 22px;line-height:1.45}
+  .fix-params{margin-left:22px;font:11.3px/1.45 Consolas,monospace;color:#0f4c81;background:#eff6ff;
+              border:1px solid #dbeafe;border-radius:6px;padding:4px 8px;display:inline-block;max-width:100%;word-break:break-all}
+  .fix-res{margin:6px 0 0 22px;font-size:12px;padding:5px 8px;border-radius:6px}
+  .fix-res.ok{background:#dcfce7;color:#166534}
+  .fix-res.err{background:#fee2e2;color:#991b1b}
+
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:middle}
+  th{font-weight:600;font-size:11.5px;position:sticky;top:0;z-index:2}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .tbl-wrap{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+  .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:3px}
+  .tag.err{background:#fee2e2;color:#b91c1c}
+  .tag.warn{background:#fef3c7;color:#92400e}
+  .tag.ok{background:#dcfce7;color:#166534}
+  .tag.info{background:#dbeafe;color:#1d4ed8}
+  .tag.muted{background:#f1f5f9;color:#475569}
+
+  .chart-wrap{background:#ffffff;border:1px solid rgba(15,23,42,0.1);border-radius:9px;padding:9px 11px}
+  .chart-wrap canvas{width:100%;height:250px;display:block}
+  .log-tail{max-height:240px;overflow:auto;font:11.5px/1.45 Consolas,monospace;padding:9px 11px;
+            background:#f8fafc;border:1px solid rgba(15,23,42,.1);border-radius:8px;white-space:pre;color:#1e293b}
+  #toast{position:fixed;right:20px;bottom:78px;background:#007aff;color:#fff;padding:9px 15px;
+         border-radius:9px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.22);
+         opacity:0;pointer-events:none;transition:opacity .2s;z-index:999}
+  #toast.show{opacity:1}
+</style>
+<link rel="stylesheet" href="/static/meshkit-theme.css?v=macos4">
+<script src="/static/mk-icons.js?v=3" defer></script>
+<script src="/static/ai-bridge.js?v=macos2" defer></script>
+<script src="/static/ai-float.js?v=4" defer></script>
+</head>
+<body>
+
+<header>
+  <h1>MeshKit AI</h1>
+  <nav class="mk-nav" aria-label="模块切换">
+    <a href="/scdm"><span class="nav-step">1</span>模型体检</a>
+    <a href="/organize"><span class="nav-step">2</span>重命名分组</a>
+    <a href="/contacts"><span class="nav-step">3</span>接触关系</a>
+    <a href="/"><span class="nav-step">4</span>网格划分</a>
+    <a href="/solve" class="active"><span class="nav-step">5</span>求解监控</a>
+    <a href="/fluent"><span class="nav-step">6</span>Fluent 设置</a>
+    <a href="/report"><span class="nav-step">7</span>截图报告</a>
+  </nav>
+  <span class="pill" id="activeInstPill"><span class="dot" id="instDot"></span><span id="instTxt">未绑定 Mechanical 实例</span></span>
+  <span class="spacer"></span>
+  <button class="btn sm" onclick="refreshInstances(true)"><span data-ico="refresh"></span>刷新多实例</button>
+  <span class="pill" id="solverPill">ANSYS.exe: 0</span>
+  <span class="pill" id="verTag">v—</span>
+</header>
+
+<main>
+  <!-- 多实例选择栏（纯只读监控，点击切换任意 Mechanical 工程日志，绝不阻塞正在求解的窗口） -->
+  <section class="card" style="padding:10px 14px">
+    <div class="card-hd" style="margin-bottom:6px;padding-bottom:6px">
+      <div class="card-title"><span data-ico="target"></span>监控目标实例（支持多 Mechanical 窗口并存切换，直读磁盘日志不阻塞求解）</div>
+      <span class="muted" id="instSummaryTxt">正在扫描存活 Mechanical 窗口…</span>
+    </div>
+    <div class="inst-strip" id="instStrip">
+      <div class="muted" style="padding:8px">正在获取 Mechanical 实例列表…</div>
+    </div>
+  </section>
+
+  <!-- 监控控制条 -->
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 10px">
+    <button class="btn primary sm" onclick="pollMonitor()"><span data-ico="refresh"></span>立即刷新日志</button>
+    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer">
+      <input type="checkbox" id="chkAutoPoll" onchange="toggleAutoPoll()"> 每 4 秒自动轮询（直读 solve.out / file*.err / file0.stat / file.cnd）
+    </label>
+    <button class="btn sm" onclick="window.MeshKitAIFloat && window.MeshKitAIFloat.open()"><span data-ico="chat"></span>悬浮 AI 讨论</button>
+    <button class="btn sm" onclick="location.href='/report'+(window.ACTIVE_INST?'?pid='+window.ACTIVE_INST.pid:'')"><span data-ico="camera"></span>前往 7 截图报告</button>
+    <span class="spacer"></span>
+    <span class="muted" id="monLogSource">日志源：—</span>
+  </div>
+
+  <!-- 顶部 4 项实时状态 KPI -->
+  <div class="kpis" id="monKpis">
+    <div class="kpi"><div class="k">求解器状态</div><div class="v">—</div><div class="s">选择实例后自动加载</div></div>
+    <div class="kpi"><div class="k">Step / Substep / Iter</div><div class="v">—</div><div class="s">累计迭代：—</div></div>
+    <div class="kpi"><div class="k">矩阵分解进度 / 速率</div><div class="v">—</div><div class="s">来自 file0.stat</div></div>
+    <div class="kpi"><div class="k">ANSYS.exe 进程 / 内存</div><div class="v">—</div><div class="s">已用耗时：—</div></div>
+  </div>
+
+  <!-- 智能报警条 -->
+  <div class="alarm-box" id="monAlarms"></div>
+
+  <!-- 求解报错定位与解决方案诊断面板（核心新增） -->
+  <section class="card diag-card" id="errDiagCard">
+    <div class="card-hd">
+      <div class="card-title"><span data-ico="alert"></span>求解报错定位与解决方案诊断（自动解析 solve.out / file*.err / file.cnd / Mechanical 消息）</div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin-right:4px">
+          <input type="checkbox" id="chkShowBenign" checked onchange="renderErrorDiagnosis()"> 显示常规系统提示
+        </label>
+        <button class="btn sm" id="btnLocateErr" onclick="locateErrorsInMechanical()"><span data-ico="target"></span>反查报错零件与坐标</button>
+        <select id="solveAiTarget" title="选择用于深度排错的免 Key 直连 AI">
+          <option value="auto">自动选在线直连 AI（推荐）</option>
+          <option value="deepseek_harness">DeepSeek Harness（插件直连）</option>
+          <option value="antigravity">Antigravity（直连）</option>
+          <option value="codex">Codex</option>
+        </select>
+        <button class="btn primary sm" id="btnAiDiag" onclick="runAiSolveDiagnosis()"><span data-ico="sparkle"></span>AI 深度诊断并给方案</button>
+      </div>
+    </div>
+    <div id="errDiagSummary" class="diag-summary">等待读取求解日志…</div>
+    <div id="errDiagList" class="err-list"></div>
+    <div id="aiDiagResultBox"></div>
+  </section>
+
+  <!-- 双联高清 Canvas 收敛曲线 -->
+  <div class="grid2" style="margin-bottom:12px">
+    <div class="chart-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <b style="font-size:12.5px">Force &amp; Disp 收敛曲线（Log10 对数坐标）</b>
+        <span class="muted" style="font-size:11px">蓝=Force · 青=Disp · 虚线=Criterion</span>
+      </div>
+      <canvas id="cvConv"></canvas>
+    </div>
+    <div class="chart-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <b style="font-size:12.5px">Line Search Parameter（0.15 红线预警）&amp; Max DOF Inc</b>
+        <span class="muted" style="font-size:11px">橙=Line Search · 紫=|Max DOF|</span>
+      </div>
+      <canvas id="cvLs"></canvas>
+    </div>
+  </div>
+
+  <!-- file.cnd 接触诊断表 -->
+  <section class="card">
+    <div class="card-hd">
+      <div class="card-title"><span data-ico="flame"></span>file.cnd 接触力剧变 Top 5 诊断榜（按 |F_curr - F_prev| 排序）</div>
+      <span class="muted" id="cndMetaTxt">—</span>
+    </div>
+    <div class="tbl-wrap" style="max-height:240px;margin-bottom:10px" id="cndTopBox">
+      <div class="muted" style="padding:12px;text-align:center">等待解析 file.cnd…</div>
+    </div>
+
+    <details open>
+      <summary style="cursor:pointer;font-size:12.5px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span><span data-ico="list"></span>非线性/活跃接触对完整明细表</span>
+        <input type="text" id="cndSearchInp" placeholder="搜 WB ID 或接触名…" style="width:200px;margin-left:auto" onclick="event.stopPropagation()" oninput="renderCndTables()">
+      </summary>
+      <div class="tbl-wrap" id="cndAllBox">
+        <div class="muted" style="padding:12px;text-align:center">等待解析 file.cnd…</div>
+      </div>
+    </details>
+  </section>
+
+  <!-- solve.out 原始日志尾部 -->
+  <details class="card" style="padding:10px 14px">
+    <summary style="cursor:pointer;font-weight:700;font-size:12.5px"><span data-ico="doc"></span>solve.out 尾部最新 35 行原始日志</summary>
+    <pre class="log-tail" id="solveOutTail" style="margin-top:8px">暂无日志</pre>
+  </details>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function toast(msg, ms=3400){
+  const el = $('toast'); if(!el) return;
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+  return await r.json();
+}
+
+/* ==================== 全局状态（供悬浮 AI 助手读取实时上下文） ==================== */
+let INSTANCES = [];
+let ACTIVE_PID = null;
+window.ACTIVE_INST = null;
+window.MONITOR_DATA = null;
+let LOCATED_DIAG = null;     // 反查 Mechanical 实体 + Messages 后的增强诊断
+let AI_FIX_PLAN = null;      // AI 诊断解析出的可执行修复清单 {summary, fixes, agent, text}
+let POLL_TIMER = null;
+const _NAME_WARMED = new Set();
+const _AUTO_LOCATED = new Set();
+
+async function refreshInstances(autoPoll){
+  try{
+    const r = await api('/api/solve/instances');
+    if(!r || !r.ok) return;
+    INSTANCES = r.instances || [];
+    const sv = r.ansys_solver || {count:0, ram_gb:0};
+    $('solverPill').textContent = `ANSYS.exe: ${sv.count} 进程 / ${sv.ram_gb} GB`;
+    $('instSummaryTxt').textContent = `检测到 ${INSTANCES.length} 个 Mechanical 窗口（已直连 ${INSTANCES.filter(x=>x.connected).length} 个）`;
+    if(ACTIVE_PID && !INSTANCES.some(x => x.pid === ACTIVE_PID)) ACTIVE_PID = null;
+    if(!ACTIVE_PID && INSTANCES.length){
+      const pick = INSTANCES.find(x => x.is_solving) || INSTANCES.find(x => x.connected) || INSTANCES[0];
+      ACTIVE_PID = pick.pid;
+    }
+    window.ACTIVE_INST = INSTANCES.find(x => x.pid === ACTIVE_PID) || null;
+    renderInstances();
+    updateHeader();
+    if(autoPoll && window.ACTIVE_INST){
+      await warmContactNames(window.ACTIVE_INST);
+      await pollMonitor();
+    }
+  }catch(e){
+    $('instStrip').innerHTML = `<div class="muted" style="color:#dc2626">获取实例失败：${esc(e)}</div>`;
+  }
+}
+
+async function warmContactNames(inst){
+  if(!inst || !inst.connected || inst.is_solving || _NAME_WARMED.has(inst.pid)) return;
+  _NAME_WARMED.add(inst.pid);
+  try{
+    await api('/api/solve/audit', {method:'POST', body: JSON.stringify({pid: inst.pid, light: true})});
+  }catch(e){}
+}
+
+function renderInstances(){
+  const box = $('instStrip');
+  if(!INSTANCES.length){
+    box.innerHTML = `<div class="muted" style="padding:8px">未检测到运行中的 Mechanical 窗口（AnsysWBU.exe）。</div>`;
+    return;
+  }
+  box.innerHTML = INSTANCES.map(it => {
+    const sel = (it.pid === ACTIVE_PID) ? 'selected' : '';
+    const solv = it.is_solving ? 'solving' : '';
+    const stTag = it.is_solving
+      ? `<span class="tag warn"><span data-ico="zap"></span>正在求解</span>`
+      : (it.connected ? `<span class="tag ok">已直连</span>` : `<span class="tag err">未桥接</span>`);
+    const solSt = it.sol_state ? `<span class="tag info">${esc(it.sol_state)}</span>` : '';
+    return `<div class="inst-card ${sel} ${solv}" onclick="selectInstance(${it.pid})">` +
+      `<div class="inst-top"><div class="inst-proj" title="${esc(it.project)}">${esc(it.project)}</div><div>${stTag}${solSt}</div></div>` +
+      `<div class="inst-meta"><span>PID: <b>${it.pid}</b></span><span>RAM: ${it.ram_gb} GB</span>${it.version ? `<span>v${esc(it.version)}</span>` : ''}</div>` +
+      `<div class="inst-wdir" title="${esc(it.working_dir||'未识别工作目录')}">${esc(it.working_dir || '(未识别工作目录)')}</div>` +
+      `</div>`;
+  }).join('');
+}
+
+function updateHeader(){
+  const dot = $('instDot'), txt = $('instTxt');
+  const inst = window.ACTIVE_INST;
+  if(!inst){
+    dot.className = 'dot err'; txt.textContent = '未绑定 Mechanical 实例';
+    return;
+  }
+  dot.className = 'dot ' + (inst.is_solving ? 'warn' : (inst.connected ? 'on' : 'err'));
+  txt.textContent = `监控中：${inst.project} (PID ${inst.pid})${inst.is_solving ? ' · 求解中' : ''}`;
+  if(inst.version) $('verTag').textContent = 'v' + inst.version;
+}
+
+async function selectInstance(pid){
+  ACTIVE_PID = Number(pid);
+  window.ACTIVE_INST = INSTANCES.find(x => x.pid === ACTIVE_PID) || null;
+  LOCATED_DIAG = null;
+  AI_FIX_PLAN = null;
+  $('aiDiagResultBox').innerHTML = '';
+  renderInstances();
+  updateHeader();
+  toast(`已切换监控实例：${window.ACTIVE_INST ? window.ACTIVE_INST.project : ''} (PID ${ACTIVE_PID})`);
+  await warmContactNames(window.ACTIVE_INST);
+  await pollMonitor();
+}
+
+function toggleAutoPoll(){
+  if(POLL_TIMER){ clearInterval(POLL_TIMER); POLL_TIMER = null; }
+  if($('chkAutoPoll').checked){
+    pollMonitor();
+    POLL_TIMER = setInterval(() => { if(ACTIVE_PID) pollMonitor(); }, 4000);
+  }
+}
+
+async function pollMonitor(){
+  if(!ACTIVE_PID) return;
+  try{
+    const inst = window.ACTIVE_INST;
+    const wq = (inst && inst.working_dir) ? `&working_dir=${encodeURIComponent(inst.working_dir)}` : '';
+    const r = await api(`/api/solve/monitor?pid=${ACTIVE_PID}${wq}`);
+    if(!r || !r.ok) return;
+    window.MONITOR_DATA = r;
+    renderMonitor(r);
+    // 若存在报错或警告且当前实例空闲直连，自动静默反查一次 Mechanical 零件/坐标与预求解 Messages
+    const ed = r.error_diagnosis || {};
+    if(inst && inst.connected && !inst.is_solving && !_AUTO_LOCATED.has(ACTIVE_PID) && ((ed.error_count || 0) > 0 || (ed.warning_count || 0) > 0)){
+      _AUTO_LOCATED.add(ACTIVE_PID);
+      locateErrorsInMechanical(true);
+    }
+  }catch(e){}
+}
+
+function renderMonitor(r){
+  const so = r.solve_out || {}, st = r.file_stat || {}, cnd = r.file_cnd || {}, sv = r.ansys_solver || {};
+  const stMap = {running:['运行中','warn'], converged:['已收敛','ok'], error:['报错停止','err'], stopped:['已停止','muted'], unknown:['无日志','muted']};
+  const [stLbl, stCls] = stMap[so.status] || ['未知','muted'];
+  $('monLogSource').textContent = r.logs && r.logs.log_dir
+    ? `日志源 [${r.logs.source === 'scratch' ? '实时 Scratch' : 'WorkingDir'}]：${r.logs.log_dir}（更新 ${r.logs.mtime_str}）`
+    : '日志源：未找到 solve.out';
+
+  const facTxt = st.factor_pct != null ? `${st.factor_pct.toFixed(1)}%` : (so.status==='converged' ? '100%' : '—');
+  const gfTxt = st.gflops != null ? `${st.gflops.toFixed(1)} GFlops` : (st.exists ? 'file0.stat 就绪' : '求解完成后清理');
+  const elTxt = so.elapsed_s != null ? `${so.elapsed_s.toFixed(1)} s` : '—';
+  const avgIter = (so.elapsed_s && so.cum_iter) ? `均 ${(so.elapsed_s/so.cum_iter).toFixed(1)}s/轮` : `文件 ${so.size_kb||0} KB`;
+
+  $('monKpis').innerHTML = `
+    <div class="kpi ${stCls}"><div class="k">求解器状态</div><div class="v">${stLbl}</div><div class="s">Bisect: ${so.bisections||0} · 突变: ${so.abrupt_changes||0}</div></div>
+    <div class="kpi"><div class="k">Step / Substep / Iter</div><div class="v">${so.load_step||1} / ${so.substep||1} / ${so.equil_iter||0}</div><div class="s">累计迭代：${so.cum_iter||0} 轮</div></div>
+    <div class="kpi"><div class="k">矩阵分解 / 速率</div><div class="v">${facTxt}</div><div class="s">${gfTxt}</div></div>
+    <div class="kpi"><div class="k">ANSYS.exe / RAM</div><div class="v">${sv.count||0} 核 · ${sv.ram_gb||0} GB</div><div class="s">耗时 ${elTxt}（${avgIter}）</div></div>
+  `;
+
+  const alms = (so.alarms || []).concat((cnd.diagnostics || []).map(x => ({level: x.level, msg: `[${x.tag}] ${x.msg}`})));
+  $('monAlarms').innerHTML = alms.map(a => `<div class="alarm ${esc(a.level||'info')}">${esc(a.msg)}</div>`).join('');
+
+  renderErrorDiagnosis();
+  drawMonitorCharts(r);
+  $('cndMetaTxt').textContent = cnd.exists ? `共 ${cnd.block_count} 个迭代块 · ${cnd.total_pairs} 对接触` : '未找到 file.cnd';
+  renderCndTables();
+  $('solveOutTail').textContent = (so.tail_lines || []).join('\n') || '暂无 solve.out 日志';
+}
+
+/* ==================== 求解报错定位与解决方案诊断 ==================== */
+function _activeDiagnosis(){
+  if(LOCATED_DIAG && LOCATED_DIAG.pid === ACTIVE_PID && LOCATED_DIAG.error_diagnosis){
+    return LOCATED_DIAG.error_diagnosis;
+  }
+  return (window.MONITOR_DATA && window.MONITOR_DATA.error_diagnosis) || null;
+}
+
+function renderErrorDiagnosis(){
+  const diag = _activeDiagnosis();
+  const sumEl = $('errDiagSummary'), listEl = $('errDiagList'), cardEl = $('errDiagCard');
+  if(!diag){
+    sumEl.className = 'diag-summary';
+    sumEl.textContent = '等待读取求解日志…';
+    listEl.innerHTML = '';
+    cardEl.classList.remove('has-err');
+    return;
+  }
+
+  const errCnt = diag.error_count || 0;
+  const warnCnt = diag.warning_count || 0;
+  const infoCnt = diag.info_count || 0;
+  cardEl.classList.toggle('has-err', errCnt > 0);
+  sumEl.className = 'diag-summary ' + (diag.overall_level || 'info');
+
+  const locatedNote = (LOCATED_DIAG && LOCATED_DIAG.pid === ACTIVE_PID)
+    ? `<span class="tag ok"><span data-ico="check"></span>已同步 Mechanical 实体位置与消息</span>`
+    : `<span class="tag muted">磁盘日志实时解析</span>`;
+
+  sumEl.innerHTML =
+    `<span data-ico="${errCnt>0?'alert':(warnCnt>0?'alert':'checkCir')}"></span>` +
+    `<span>${esc(diag.headline || '已完成日志扫描')}</span>` +
+    `<span class="spacer"></span>` +
+    `<span class="tag ${errCnt>0?'err':'muted'}">致命报错 ${errCnt}</span>` +
+    `<span class="tag ${warnCnt>0?'warn':'muted'}">高危警告 ${warnCnt}</span>` +
+    `<span class="tag info">常规提示 ${infoCnt}</span>` +
+    locatedNote;
+
+  const showBenign = $('chkShowBenign') ? $('chkShowBenign').checked : true;
+  const allItems = diag.items || [];
+  const items = allItems.filter(it => showBenign || !it.benign);
+
+  if(!items.length){
+    listEl.innerHTML = `<div class="muted" style="padding:10px 4px;text-align:center">` +
+      (allItems.length
+        ? `当前没有致命报错或高危警告（已隐藏 ${allItems.length} 条常规系统提示，勾选右上角「显示常规系统提示」可展开查看）。`
+        : `本次求解日志未检出报错或警告记录。`) + `</div>`;
+    return;
+  }
+
+  listEl.innerHTML = items.map((it, idx) => {
+    const sev = it.severity || 'warn';
+    const sevLabel = sev === 'error' ? '致命错误' : (sev === 'info' ? '常规提示' : '求解警告');
+    const sevTagCls = sev === 'error' ? 'err' : (sev === 'info' ? 'info' : 'warn');
+    const ent = it.entities || {};
+    const resLocs = it.resolved_locations || [];
+
+    // 生成反查结果（零件名 + 材料 + 3D坐标 + 一键 3D 定位按钮）
+    let resolvedHtml = '';
+    if(resLocs.length){
+      resolvedHtml = `<div class="err-resolved">` + resLocs.map(rl => {
+        const lbl = rl.kind === 'node' ? `节点 ${rl.id}` : `单元 ${rl.id}`;
+        if(!rl.found){
+          return `<div class="err-res-chip"><span class="tag muted">${lbl}</span><span class="muted">${esc(rl.note || '求解器辅助单元')}</span></div>`;
+        }
+        const xyz = rl.xyz_mm ? `(${rl.xyz_mm[0]}, ${rl.xyz_mm[1]}, ${rl.xyz_mm[2]}) mm` : '';
+        const focusArg = encodeURIComponent(JSON.stringify({
+          body_oid: rl.body_oid,
+          body_name: rl.body_name,
+          node_ids: rl.kind === 'node' ? [rl.id] : [],
+          element_ids: rl.kind === 'element' ? [rl.id] : [],
+        }));
+        return `<div class="err-res-chip">` +
+          `<span class="tag info">${lbl}${rl.elem_type ? ' · ' + esc(rl.elem_type) : ''}</span>` +
+          (rl.body_name ? `<b>零件：${esc(rl.body_name)}</b>` : '') +
+          (rl.material ? `<span class="tag muted">材料：${esc(rl.material)}</span>` : '') +
+          (xyz ? `<code style="font-size:11.5px;color:#0f4c81">${esc(xyz)}</code>` : '') +
+          `<button type="button" class="btn sm" onclick="focusSolverLocation('${focusArg}')"><span data-ico="target"></span>在 Mechanical 3D 定位</button>` +
+          `</div>`;
+      }).join('') + `</div>`;
+    }
+
+    // 快捷定位按钮（接触对 WB ID / 未反查前的实体 ID 直接定位 / 模块快捷跳转）
+    const actions = [];
+    if(it.focus_contact_oid){
+      const arg = encodeURIComponent(JSON.stringify({contact_oid: it.focus_contact_oid}));
+      actions.push(`<button type="button" class="btn sm" onclick="focusSolverLocation('${arg}')"><span data-ico="target"></span>在 Mechanical 定位该接触对</button>`);
+    } else if(!resLocs.length && ((ent.node_ids && ent.node_ids.length) || (ent.element_ids && ent.element_ids.length))){
+      const arg = encodeURIComponent(JSON.stringify({node_ids: ent.node_ids || [], element_ids: ent.element_ids || []}));
+      actions.push(`<button type="button" class="btn sm" onclick="focusSolverLocation('${arg}')"><span data-ico="target"></span>在 Mechanical 3D 定位</button>`);
+    }
+    if(it.quick_nav && it.quick_nav.href){
+      actions.push(`<a class="btn sm" href="${esc(it.quick_nav.href)}"><span data-ico="launch"></span>${esc(it.quick_nav.label)}</a>`);
+    }
+
+    const sols = (it.solutions || []).map(s => `<li>${esc(s)}</li>`).join('');
+    return `<div class="err-item ${esc(sev)}">` +
+      `<div class="err-top">` +
+        `<div class="err-title"><span class="tag ${sevTagCls}">${sevLabel}</span><span>${esc(it.title)}</span>${it.source ? `<span class="tag muted">${esc(it.source)}</span>` : ''}</div>` +
+        `<div style="display:flex;gap:6px;flex-wrap:wrap">${actions.join('')}</div>` +
+      `</div>` +
+      `<div class="err-loc">` +
+        `<div class="err-loc-row"><span data-ico="target"></span><b>出错位置：</b><span>${esc(it.location_text || '求解日志')}</span></div>` +
+        resolvedHtml +
+      `</div>` +
+      `<div class="err-cause"><b>根因分析：</b>${esc(it.root_cause || '')}</div>` +
+      (sols ? `<div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:3px">建议解决方案：</div><ol class="err-sols">${sols}</ol>` : '') +
+      `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:11.5px;color:#64748b">查看原始求解器报文</summary><div class="err-raw">${esc(it.raw || '')}</div></details>` +
+      `</div>`;
+  }).join('');
+}
+
+async function locateErrorsInMechanical(silent){
+  if(!ACTIVE_PID){ if(!silent) toast('请先选择 Mechanical 实例'); return; }
+  const inst = window.ACTIVE_INST;
+  if(inst && inst.is_solving){
+    if(!silent) toast('当前实例正在求解中，为避免阻塞 UI 暂不执行模型树反查');
+    return;
+  }
+  const btn = $('btnLocateErr');
+  if(btn && !silent){ btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>反查零件与坐标中…'; }
+  try{
+    const r = await api('/api/solve/locate_errors', {
+      method: 'POST',
+      body: JSON.stringify({
+        pid: ACTIVE_PID,
+        working_dir: inst ? inst.working_dir : '',
+      }),
+    });
+    if(r && r.ok){
+      LOCATED_DIAG = r;
+      renderErrorDiagnosis();
+      const nNodes = Object.keys(r.nodes || {}).length;
+      const nElems = Object.keys(r.elements || {}).length;
+      const nMsgs = (r.mech_messages || []).length;
+      if(!silent) toast(`反查完成：定位 ${nNodes} 个节点、${nElems} 个单元，同步 ${nMsgs} 条 Mechanical 消息`);
+    } else if(!silent){
+      toast('反查失败：' + ((r && r.error) || '请确认 Mechanical 已直连且空闲'));
+    }
+  }catch(e){
+    if(!silent) toast('反查异常：' + e);
+  }finally{
+    if(btn && !silent){ btn.disabled = false; btn.innerHTML = '<span data-ico="target"></span>反查报错零件与坐标'; }
+  }
+}
+
+async function focusSolverLocation(encodedJson){
+  if(!ACTIVE_PID){ toast('请先选择 Mechanical 实例'); return; }
+  const inst = window.ACTIVE_INST;
+  if(inst && inst.is_solving){ toast('当前实例正在求解中，无法操作 3D 视口'); return; }
+  let payload = {};
+  try{ payload = JSON.parse(decodeURIComponent(encodedJson)); }catch(e){ return; }
+  payload.pid = ACTIVE_PID;
+  try{
+    const r = await api('/api/solve/focus_location', {method:'POST', body: JSON.stringify(payload)});
+    if(r && r.ok){
+      toast(`已在 Mechanical 3D 视口定位高亮：${r.label || r.name || '目标对象'}`);
+    } else {
+      toast('定位失败：' + ((r && r.error) || '未找到可高亮实体'));
+    }
+  }catch(e){ toast('定位异常：' + e); }
+}
+
+/* ==================== AI 修复方案解析与一键自动落地 ==================== */
+const _FIX_ACTION_LABELS = {
+  set_analysis_settings: '修改求解设置',
+  fix_contact_properties: '调整接触属性',
+  zero_damping: '接触阻尼归零',
+  fix_double_sided: '修复接触双面',
+  clean_bonded_non_horiz: '清理 Bonded 侧面',
+  refine_body_mesh: '局部网格/扫掠加密',
+  set_body_material: '指派零件材料',
+};
+
+function _extractAiFixJson(replyText){
+  const s = String(replyText || '');
+  // 匹配最后一个 ```json ... ``` 围栏块（通常是 AI 放在文末的结构化修复清单）
+  const matches = Array.from(s.matchAll(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/gi));
+  for(let i = matches.length - 1; i >= 0; i--){
+    try{
+      const obj = JSON.parse(matches[i][1]);
+      if(obj && Array.isArray(obj.fixes)){
+        const cleanText = (s.slice(0, matches[i].index) + s.slice(matches[i].index + matches[i][0].length)).trim();
+        return { parsed: obj, cleanText };
+      }
+    }catch(e){}
+  }
+  return { parsed: null, cleanText: s.trim() };
+}
+
+function renderAiFixResult(){
+  const box = $('aiDiagResultBox');
+  if(!AI_FIX_PLAN){ box.innerHTML = ''; return; }
+  const plan = AI_FIX_PLAN;
+  const fixes = plan.fixes || [];
+  const checkedCnt = fixes.filter(f => f._checked).length;
+
+  let fixHtml = '';
+  if(fixes.length){
+    const cards = fixes.map((fx, i) => {
+      const pCls = fx.priority === 'P0' ? 'err' : (fx.priority === 'P1' ? 'warn' : 'info');
+      const rCls = fx.risk === 'high' ? 'err' : (fx.risk === 'medium' ? 'warn' : 'ok');
+      const rLbl = fx.risk === 'high' ? '高风险·需确认' : (fx.risk === 'medium' ? '中风险' : '低风险');
+      const actLbl = _FIX_ACTION_LABELS[fx.action] || fx.action;
+      const stCls = fx._result ? (fx._result.ok ? 'done' : 'fail') : '';
+      let resHtml = '';
+      if(fx._result){
+        const det = (fx._result.details || []).slice(0, 6).join('；');
+        const errs = (fx._result.errors || []).slice(0, 3).join('；');
+        resHtml = `<div class="fix-res ${fx._result.ok ? 'ok' : 'err'}">` +
+          `<b><span data-ico="${fx._result.ok ? 'checkCir' : 'alert'}"></span>${fx._result.ok ? '已自动落地：' : '执行未完成：'}${esc(fx._result.summary || '')}</b>` +
+          (det ? `<div style="margin-top:2px">${esc(det)}</div>` : '') +
+          (errs ? `<div style="margin-top:2px;color:#b91c1c">明细：${esc(errs)}</div>` : '') +
+          `</div>`;
+      }
+      return `<div class="fix-card ${stCls}">` +
+        `<div class="fix-top">` +
+          `<input type="checkbox" ${fx._checked ? 'checked' : ''} onchange="toggleAiFixCheck(${i}, this.checked)">` +
+          `<span class="tag ${pCls}">${esc(fx.priority || 'P1')}</span>` +
+          `<span class="tag ${rCls}">${rLbl}</span>` +
+          `<span class="tag info">${esc(actLbl)}</span>` +
+          `<b style="font-size:13px;color:#0f172a;flex:1">${esc(fx.title || fx.id)}</b>` +
+          `<button type="button" class="btn sm" id="btnRunFix_${i}" onclick="applyAiFixes([${i}])"><span data-ico="zap"></span>仅执行此项</button>` +
+        `</div>` +
+        (fx.reason ? `<div class="fix-reason">依据：${esc(fx.reason)}</div>` : '') +
+        `<div class="fix-params">${esc(fx.action)} → ${esc(JSON.stringify(fx.params || {}))}</div>` +
+        resHtml +
+      `</div>`;
+    }).join('');
+
+    fixHtml = `<div class="fix-panel">` +
+      `<div class="fix-hd">` +
+        `<div><b style="font-size:13.5px;color:#0f172a"><span data-ico="wrench"></span>AI 可执行自动修复清单（共 ${fixes.length} 项）</b>` +
+        (plan.summary ? `<div class="muted" style="margin-top:2px">${esc(plan.summary)}</div>` : '') + `</div>` +
+        `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">` +
+          `<button type="button" class="btn sm" onclick="selectAiFixes('safe')">仅选低/中风险</button>` +
+          `<button type="button" class="btn sm" onclick="selectAiFixes('all')">全选</button>` +
+          `<button type="button" class="btn primary sm" id="btnApplyAllFixes" onclick="applyAiFixes()" ${checkedCnt ? '' : 'disabled'}><span data-ico="zap"></span>一键自动修复已选项（${checkedCnt} 项）</button>` +
+        `</div>` +
+      `</div>` +
+      `<div class="fix-list">${cards}</div>` +
+    `</div>`;
+  }
+
+  box.innerHTML = fixHtml +
+    `<div class="ai-diag-box">` +
+      `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">` +
+        `<b style="color:#1e3a8a;font-size:13px"><span data-ico="sparkle"></span>${esc(plan.agent || '直连 AI')} 求解排错与修复分析</b>` +
+        `<button type="button" class="btn sm" onclick="copyAiDiagText()"><span data-ico="list"></span>复制全文</button>` +
+      `</div>` +
+      `<pre class="ai-diag-pre" id="aiDiagPre">${esc(plan.cleanText || '')}</pre>` +
+    `</div>`;
+}
+
+function toggleAiFixCheck(idx, checked){
+  if(AI_FIX_PLAN && AI_FIX_PLAN.fixes && AI_FIX_PLAN.fixes[idx]){
+    AI_FIX_PLAN.fixes[idx]._checked = !!checked;
+    renderAiFixResult();
+  }
+}
+function selectAiFixes(mode){
+  if(!AI_FIX_PLAN || !AI_FIX_PLAN.fixes) return;
+  AI_FIX_PLAN.fixes.forEach(fx => {
+    fx._checked = (mode === 'all') ? true : (fx.risk !== 'high');
+  });
+  renderAiFixResult();
+}
+
+async function applyAiFixes(singleIndices){
+  if(!ACTIVE_PID){ toast('请先选择目标 Mechanical 实例'); return; }
+  const inst = window.ACTIVE_INST;
+  if(inst && inst.is_solving){ toast('当前实例正在求解中，请待求解停止后再执行自动修复'); return; }
+  if(!AI_FIX_PLAN || !AI_FIX_PLAN.fixes || !AI_FIX_PLAN.fixes.length){ toast('暂无可执行的修复项'); return; }
+
+  const indices = Array.isArray(singleIndices)
+    ? singleIndices
+    : AI_FIX_PLAN.fixes.map((f, i) => f._checked ? i : -1).filter(i => i >= 0);
+  if(!indices.length){ toast('请至少勾选 1 项要自动修复的操作'); return; }
+
+  const highPicked = indices.filter(i => AI_FIX_PLAN.fixes[i] && AI_FIX_PLAN.fixes[i].risk === 'high');
+  if(highPicked.length && !confirm(`已勾选 ${highPicked.length} 项高风险操作（可能抑制接触或大幅改动模型），确认在 Mechanical (${inst ? inst.project : 'PID ' + ACTIVE_PID}) 中自动执行吗？`)){
+    return;
+  }
+
+  const payloadFixes = indices.map(i => {
+    const f = AI_FIX_PLAN.fixes[i];
+    return { id: f.id || ('fix_' + (i + 1)), title: f.title, action: f.action, params: f.params || {} };
+  });
+
+  const btnAll = $('btnApplyAllFixes');
+  if(btnAll){ btnAll.disabled = true; btnAll.innerHTML = '<span data-ico="clock"></span>正在 Mechanical 中自动落地修复…'; }
+  indices.forEach(i => {
+    const b = $('btnRunFix_' + i);
+    if(b){ b.disabled = true; b.innerHTML = '<span data-ico="clock"></span>执行中…'; }
+  });
+
+  try{
+    const r = await api('/api/solve/apply_fixes', {
+      method: 'POST',
+      body: JSON.stringify({ pid: ACTIVE_PID, fixes: payloadFixes }),
+    });
+    if(r && r.ok && Array.isArray(r.results)){
+      r.results.forEach((resItem, k) => {
+        const origIdx = indices[k];
+        if(AI_FIX_PLAN.fixes[origIdx]){
+          AI_FIX_PLAN.fixes[origIdx]._result = resItem;
+          if(resItem.ok) AI_FIX_PLAN.fixes[origIdx]._checked = false;
+        }
+      });
+      renderAiFixResult();
+      toast(`自动修复执行完毕：成功 ${r.applied_count || 0} 项，失败 ${r.failed_count || 0} 项`);
+    } else {
+      toast('自动修复失败：' + ((r && r.error) || '未知错误'));
+      renderAiFixResult();
+    }
+  }catch(e){
+    toast('自动修复异常：' + e);
+    renderAiFixResult();
+  }
+}
+
+async function runAiSolveDiagnosis(){
+  const diag = _activeDiagnosis();
+  if(!diag){ toast('请先加载目标实例的求解日志'); return; }
+  const btn = $('btnAiDiag'), box = $('aiDiagResultBox');
+  btn.disabled = true; btn.innerHTML = '<span data-ico="clock"></span>AI 正在深度分析并生成修复清单…';
+  box.innerHTML = `<div class="ai-diag-box"><b style="font-size:12.5px"><span data-ico="clock"></span>正在将报错位置、反查零件坐标、file.cnd Top 5 与 solve.out 尾段发给本机直连 AI，生成可一键落地的自动修复方案…</b><div id="aiDiagProg" class="muted" style="margin-top:4px">提交诊断任务中…</div></div>`;
+  try{
+    const mon = window.MONITOR_DATA || {};
+    const sent = await api('/api/solve/ai_diagnose', {
+      method: 'POST',
+      body: JSON.stringify({
+        pid: ACTIVE_PID,
+        project: (window.ACTIVE_INST && window.ACTIVE_INST.project) || mon.project || '当前工程',
+        target_ai: $('solveAiTarget') ? $('solveAiTarget').value : 'auto',
+        error_diagnosis: diag,
+        cnd_top5: ((mon.file_cnd || {}).top5_changes || []).slice(0, 5),
+        solve_out_tail: ((mon.solve_out || {}).tail_lines || []).slice(-35),
+      }),
+    });
+    if(!sent || !sent.ok || !sent.message){
+      box.innerHTML = `<div class="alarm error">提交 AI 诊断失败：${esc((sent && sent.error) || '未知错误')}</div>`;
+      return;
+    }
+    const msgId = sent.message.id;
+    const deadline = Date.now() + 180000;
+    while(Date.now() < deadline){
+      await new Promise(r => setTimeout(r, 1200));
+      const pr = await api('/api/ai/relay/poll?id=' + encodeURIComponent(msgId));
+      const m = (pr && pr.message) || {};
+      const progEl = $('aiDiagProg');
+      if(progEl && m.progress) progEl.textContent = m.progress;
+      if(m.status === 'done'){
+        const { parsed, cleanText } = _extractAiFixJson(m.reply || '');
+        const fixes = (parsed && Array.isArray(parsed.fixes) ? parsed.fixes : []).map((f, idx) => Object.assign({
+          id: f.id || ('fix_' + (idx + 1)),
+          title: f.title || ('修复项 ' + (idx + 1)),
+          priority: f.priority || 'P1',
+          risk: f.risk || 'low',
+          reason: f.reason || '',
+          action: f.action || '',
+          params: f.params || {},
+          _checked: (f.risk !== 'high'),
+          _result: null,
+        }));
+        AI_FIX_PLAN = {
+          agent: m.reply_agent || '直连 AI',
+          summary: (parsed && parsed.summary) || '',
+          fixes,
+          cleanText: cleanText || (m.reply || ''),
+        };
+        renderAiFixResult();
+        toast(fixes.length ? `AI 诊断完成，已生成 ${fixes.length} 项可一键落地的自动修复方案` : 'AI 求解报错深度诊断已完成');
+        return;
+      }
+      if(m.status === 'error'){
+        box.innerHTML = `<div class="alarm error">AI 诊断返回错误：${esc(m.reply || '未知错误')}</div>`;
+        return;
+      }
+    }
+    box.innerHTML = `<div class="alarm warn">等待 AI 回复超时，请确认 DeepSeek Harness 或 Antigravity 在线。</div>`;
+  }catch(e){
+    box.innerHTML = `<div class="alarm error">AI 诊断异常：${esc(e)}</div>`;
+  }finally{
+    btn.disabled = false; btn.innerHTML = '<span data-ico="sparkle"></span>AI 深度诊断并给方案';
+  }
+}
+
+function copyAiDiagText(){
+  const el = $('aiDiagPre');
+  if(el && navigator.clipboard){
+    navigator.clipboard.writeText(el.textContent || '');
+    toast('已复制 AI 排错方案');
+  }
+}
+
+/* ==================== file.cnd 接触诊断表 ==================== */
+function _cndTableHTML(rows){
+  if(!rows || !rows.length) return `<div class="muted" style="padding:12px;text-align:center">暂无接触诊断数据。</div>`;
+  return `<table><thead><tr>` +
+    `<th>WB ID</th><th>接触名</th><th class="num">initGap</th><th class="num">pen(mm)</th><th class="num">闭合点 n_in</th><th class="num">pMax(MPa)</th><th class="num">|F| (N)</th><th class="num">|ΔF| (N)</th><th class="num">dampE</th><th>诊断</th><th>定位</th>` +
+    `</tr></thead><tbody>` +
+    rows.map(x => {
+      const dnin = x.delta_n_in ? ` (${x.delta_n_in>0?'+':''}${x.delta_n_in})` : '';
+      const fTags = (x.flags || []).map(fl => {
+        if(fl === 'fake_damping') return `<span class="tag err">虚假阻尼</span>`;
+        if(fl === 'high_pressure') return `<span class="tag err">异常拉压</span>`;
+        if(fl === 'chatter') return `<span class="tag info">单点微抖</span>`;
+        return `<span class="tag warn">${esc(fl)}</span>`;
+      }).join('') || `<span class="tag ok">正常</span>`;
+      const focusArg = encodeURIComponent(JSON.stringify({contact_oid: x.wb_id}));
+      return `<tr>` +
+        `<td><code>${x.wb_id}</code></td>` +
+        `<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x.name)}">${esc(x.name)}</td>` +
+        `<td class="num">${x.initGap}</td>` +
+        `<td class="num">${x.pen}</td>` +
+        `<td class="num">${x.n_in}${dnin}</td>` +
+        `<td class="num" style="color:${Math.abs(x.pMax)>1000?'#dc2626':'inherit'};font-weight:${Math.abs(x.pMax)>1000?700:400}">${x.pMax}</td>` +
+        `<td class="num"><b>${x.fMag.toLocaleString()}</b></td>` +
+        `<td class="num" style="color:${x.deltaF>5000?'#b45309':'inherit'}">${x.deltaF.toLocaleString()}</td>` +
+        `<td class="num" style="color:${x.dampE>10?'#dc2626':'inherit'}">${x.dampE}</td>` +
+        `<td>${fTags}</td>` +
+        `<td><button type="button" class="btn sm" onclick="focusSolverLocation('${focusArg}')">定位</button></td></tr>`;
+    }).join('') + `</tbody></table>`;
+}
+
+function renderCndTables(){
+  const cnd = (window.MONITOR_DATA && window.MONITOR_DATA.file_cnd) || {};
+  $('cndTopBox').innerHTML = _cndTableHTML(cnd.top5_changes);
+  const q = (($('cndSearchInp') && $('cndSearchInp').value) || '').trim().toLowerCase();
+  const allRows = (cnd.nonlinear_pairs || []).filter(x => !q || `${x.wb_id} ${x.name} ${x.group}`.toLowerCase().includes(q));
+  $('cndAllBox').innerHTML = _cndTableHTML(allRows);
+}
+
+/* ==================== 收敛曲线绘制 ==================== */
+function _setupCanvas(cv){
+  const rect = cv.getBoundingClientRect();
+  if(rect.width < 30 || rect.height < 30) return null;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.round(rect.width * dpr), H = Math.round(rect.height * dpr);
+  if(cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d');
+  ctx.save(); ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  return {ctx, w: rect.width, h: rect.height};
+}
+
+function drawMonitorCharts(r){
+  const iters = ((r && r.solve_out && r.solve_out.iterations) || []);
+  const c1 = _setupCanvas($('cvConv'));
+  if(c1){
+    const {ctx, w, h} = c1;
+    const pad = {l: 52, r: 16, t: 14, b: 26};
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    if(!iters.length){
+      ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif'; ctx.fillText('暂无迭代数据', w/2 - 36, h/2);
+    }else{
+      const vals = [];
+      for(const it of iters){
+        for(const k of ['force_val','force_crit','disp_val','disp_crit']){
+          if(it[k] != null && it[k] > 0) vals.push(Math.log10(it[k]));
+        }
+      }
+      const ymin = Math.floor(Math.min(...vals, -2)), ymax = Math.ceil(Math.max(...vals, 3));
+      const yspan = Math.max(ymax - ymin, 1);
+      const xOf = i => pad.l + (iters.length === 1 ? pw/2 : (i / (iters.length - 1)) * pw);
+      const yOf = v => pad.t + (1 - (Math.log10(Math.max(v, 1e-6)) - ymin) / yspan) * ph;
+
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1; ctx.font = '10.5px Consolas,monospace'; ctx.fillStyle = '#64748b';
+      for(let e = ymin; e <= ymax; e++){
+        const yy = pad.t + (1 - (e - ymin) / yspan) * ph;
+        ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(w - pad.r, yy); ctx.stroke();
+        ctx.fillText('1e' + e, 6, yy + 3);
+      }
+      const drawSeries = (key, col, dash) => {
+        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = dash ? 1.5 : 2.2;
+        if(dash) ctx.setLineDash(dash);
+        ctx.beginPath(); let started = false;
+        iters.forEach((it, i) => {
+          if(it[key] != null && it[key] > 0){
+            const x = xOf(i), y = yOf(it[key]);
+            if(!started){ ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+          }
+        });
+        ctx.stroke(); ctx.restore();
+      };
+      drawSeries('force_crit', '#93c5fd', [5,4]);
+      drawSeries('force_val', '#2563eb', null);
+      drawSeries('disp_crit', '#5eead4', [5,4]);
+      drawSeries('disp_val', '#0d9488', null);
+      ctx.fillStyle = '#64748b';
+      const step = Math.max(1, Math.ceil(iters.length / 8));
+      for(let i = 0; i < iters.length; i += step) ctx.fillText('#' + iters[i].idx, xOf(i) - 8, h - 8);
+    }
+    ctx.restore();
+  }
+
+  const c2 = _setupCanvas($('cvLs'));
+  if(c2){
+    const {ctx, w, h} = c2;
+    const pad = {l: 44, r: 44, t: 14, b: 26};
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    if(!iters.length){
+      ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif'; ctx.fillText('暂无迭代数据', w/2 - 36, h/2);
+    }else{
+      const xOf = i => pad.l + (iters.length === 1 ? pw/2 : (i / (iters.length - 1)) * pw);
+      const yLs = v => pad.t + (1 - Math.max(0, Math.min(1.05, v)) / 1.05) * ph;
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1; ctx.font = '10.5px Consolas,monospace'; ctx.fillStyle = '#64748b';
+      for(const gv of [0, 0.25, 0.5, 0.75, 1.0]){
+        const yy = yLs(gv);
+        ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(w - pad.r, yy); ctx.stroke();
+        ctx.fillText(gv.toFixed(2), 6, yy + 3);
+      }
+      const yWarn = yLs(0.15);
+      ctx.save(); ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.4; ctx.setLineDash([4,3]);
+      ctx.beginPath(); ctx.moveTo(pad.l, yWarn); ctx.lineTo(w - pad.r, yWarn); ctx.stroke();
+      ctx.fillStyle = '#dc2626'; ctx.fillText('0.15 预警', pad.l + 4, yWarn - 4);
+      ctx.restore();
+
+      ctx.save(); ctx.strokeStyle = '#d97706'; ctx.lineWidth = 2.2; ctx.beginPath();
+      let st1 = false;
+      iters.forEach((it, i) => {
+        if(it.line_search != null){
+          const x = xOf(i), y = yLs(it.line_search);
+          if(!st1){ ctx.moveTo(x, y); st1 = true; } else ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+      iters.forEach((it, i) => {
+        if(it.line_search != null){
+          ctx.fillStyle = it.line_search < 0.15 ? '#dc2626' : '#d97706';
+          ctx.beginPath(); ctx.arc(xOf(i), yLs(it.line_search), 3.2, 0, Math.PI*2); ctx.fill();
+        }
+      });
+      ctx.restore();
+
+      const dofs = iters.map(it => it.max_dof != null ? Math.abs(it.max_dof) : 0);
+      const maxD = Math.max(...dofs, 1e-3);
+      ctx.save(); ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = 1.7; ctx.beginPath();
+      let st2 = false;
+      iters.forEach((it, i) => {
+        if(it.max_dof != null){
+          const x = xOf(i), y = pad.t + (1 - Math.abs(it.max_dof) / (maxD * 1.08)) * ph;
+          if(!st2){ ctx.moveTo(x, y); st2 = true; } else ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+      ctx.fillStyle = '#7c3aed'; ctx.fillText(maxD.toFixed(1), w - pad.r + 4, pad.t + 10);
+      ctx.restore();
+
+      ctx.fillStyle = '#64748b';
+      const step = Math.max(1, Math.ceil(iters.length / 8));
+      for(let i = 0; i < iters.length; i += step) ctx.fillText('#' + iters[i].idx, xOf(i) - 8, h - 8);
+    }
+    ctx.restore();
+  }
+}
+
+window.addEventListener('resize', () => { if(window.MONITOR_DATA) drawMonitorCharts(window.MONITOR_DATA); });
+(async function init(){
+  await refreshInstances(true);
+})();
+</script>
+</body>
+</html>

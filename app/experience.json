@@ -1,0 +1,280 @@
+{
+ "cases": [
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "2_中_侧板固定件_209x200x50_01",
+   "group": "侧板固定件",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "size",
+    "value": 10.0
+   },
+   "outcome": "fixed",
+   "note": "",
+   "features": {
+    "wall": 3.76,
+    "fill": 0.09,
+    "aspect": 4.2,
+    "hollow": true,
+    "dims": [
+     49.7,
+     200,
+     209
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "2_中_板_235x25x235_02",
+   "group": "板",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "size",
+    "value": 10.0
+   },
+   "outcome": "fixed",
+   "note": "",
+   "features": {
+    "wall": 7.2,
+    "fill": 0.31,
+    "aspect": 9.4,
+    "hollow": true,
+    "dims": [
+     25.0,
+     235,
+     235
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "3_上_纵梁_1752x105x185_01",
+   "group": "异形纵梁",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "size",
+    "value": 2.0
+   },
+   "outcome": "no_effect",
+   "note": "10/5/2mm 全失败，降尺寸无效",
+   "features": {
+    "wall": 2.2,
+    "fill": 0.048,
+    "aspect": 16.7,
+    "hollow": true,
+    "dims": [
+     105.0,
+     185,
+     1752
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "3_上_纵梁_1752x105x185_01",
+   "group": "异形纵梁",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "defeature",
+    "value": 2.5,
+    "note": "去特征 2.5mm 后成功"
+   },
+   "outcome": "fixed",
+   "note": "有突出块+0.0016mm 退化边",
+   "features": {
+    "wall": 2.2,
+    "fill": 0.048,
+    "aspect": 16.7,
+    "hollow": true,
+    "dims": [
+     105.0,
+     185,
+     1752
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "2_中_立柱_231x3070x250_01",
+   "group": "角柱",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "sweep",
+    "divisions": 2
+   },
+   "outcome": "no_effect",
+   "note": "层数=2 等于沿 3 米只分 2 段",
+   "features": {
+    "wall": 3.5,
+    "fill": 0.05,
+    "aspect": 13.3,
+    "hollow": true,
+    "dims": [
+     231.0,
+     250,
+     3070
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "2_中_立柱_231x3070x250_01",
+   "group": "角柱",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "sweep",
+    "auto_thin": true
+   },
+   "outcome": "fixed",
+   "note": "Sweep + Automatic Thin，不设层数",
+   "features": {
+    "wall": 3.5,
+    "fill": 0.05,
+    "aspect": 13.3,
+    "hollow": true,
+    "dims": [
+     231.0,
+     250,
+     3070
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "1_下_横梁_40x40x2300_01",
+   "group": "底部横梁",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "sweep",
+    "auto_thin": true
+   },
+   "outcome": "fixed",
+   "note": "规整截面，扫掠成功",
+   "features": {
+    "wall": 2.83,
+    "fill": 0.11,
+    "aspect": 57.5,
+    "hollow": true,
+    "dims": [
+     40.0,
+     40,
+     2300
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "2_中_百叶窗框_415x50x100_01",
+   "group": "窗框架",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "sweep",
+    "auto_thin": true
+   },
+   "outcome": "fixed",
+   "note": "",
+   "features": {
+    "wall": 3.22,
+    "fill": 0.15,
+    "aspect": 8.3,
+    "hollow": true,
+    "dims": [
+     50.0,
+     100,
+     415
+    ]
+   }
+  },
+  {
+   "ts": "2026-11-19 13:22:06",
+   "body": "1_下_垫板_60x8x200_01",
+   "group": "垫板",
+   "model": "测试版(集装箱)",
+   "problem": "quality_low",
+   "action": {
+    "type": "sweep",
+    "divisions": 2,
+    "note": "薄板扫掠 2 层"
+   },
+   "outcome": "fixed",
+   "note": "薄板用扫掠 2 层，单元规整",
+   "features": {
+    "wall": 8.0,
+    "fill": 0.92,
+    "aspect": 3.3,
+    "hollow": false,
+    "dims": [
+     8.0,
+     60,
+     200
+    ]
+   }
+  },
+  {
+   "key": "7|10|H|mesh_failed|{\"note\": \"降到 2.5×壁厚\", \"type\": \"size\", \"value\": 10.0}",
+   "ts": "2026-11-19 13:27:51",
+   "last_ts": "2026-11-19 13:27:51",
+   "count": 1,
+   "body": "2_中_侧封板_204x2380x46_04",
+   "group": "侧封板",
+   "model": "测试版(集装箱)",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "size",
+    "value": 10.0,
+    "note": "降到 2.5×壁厚"
+   },
+   "outcome": "fixed",
+   "note": "3.4mm 壁厚，原尺寸 25mm 划不出",
+   "features": {
+    "wall": 3.42,
+    "fill": 0.06,
+    "aspect": 52.3,
+    "hollow": true,
+    "dims": [
+     45.5,
+     204,
+     2380
+    ]
+   }
+  },
+  {
+   "key": "4|3|H|mesh_failed|{\"sizes\": {\"上梁\": 30}, \"type\": \"apply\"}",
+   "ts": "2026-11-20 16:08:26",
+   "last_ts": "2026-11-20 16:08:26",
+   "count": 1,
+   "body": "上梁_03",
+   "group": "上_未分类",
+   "model": "",
+   "problem": "mesh_failed",
+   "action": {
+    "type": "apply",
+    "sizes": {
+     "上梁": 30
+    }
+   },
+   "outcome": "fixed",
+   "note": "",
+   "features": {
+    "wall": 2.23,
+    "fill": 0.048,
+    "aspect": 16.7,
+    "hollow": true,
+    "dims": [
+     105.0,
+     185.0,
+     1752.0
+    ]
+   }
+  }
+ ],
+ "version": 1
+}

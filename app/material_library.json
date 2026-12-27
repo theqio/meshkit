@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "materials": [
+    {
+      "name": "Q235",
+      "category": "碳素结构钢",
+      "density": 7850.0,
+      "youngs_mpa": 210000.0,
+      "poisson": 0.3,
+      "yield_mpa": 235.0,
+      "ultimate_mpa": 375.0,
+      "builtin": false,
+      "updated_at": "2026-12-22 12:48"
+    },
+    {
+      "name": "Q355",
+      "category": "低合金高强钢",
+      "density": 7850.0,
+      "youngs_mpa": 206000.0,
+      "poisson": 0.3,
+      "yield_mpa": 355.0,
+      "ultimate_mpa": 470.0,
+      "builtin": false,
+      "updated_at": "2026-12-15 15:01"
+    },
+    {
+      "name": "PE",
+      "category": "自定义材料",
+      "density": 950.0,
+      "youngs_mpa": 1070.0,
+      "poisson": 0.41,
+      "yield_mpa": 26.0,
+      "ultimate_mpa": 33.0,
+      "builtin": false,
+      "updated_at": "2026-12-15 14:56"
+    }
+  ]
+}

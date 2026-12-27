@@ -1,0 +1,2372 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshKit AI · Mechanical 接触关系体检与 3D 定位</title>
+<style>
+  :root{
+    --bg:#0d1218; --panel:#141b24; --panel2:#1b2430; --line:#27313f;
+    --fg:#e6edf3; --muted:#8b98a8; --accent:#2f81f7; --ok:#2ea043;
+    --warn:#d29922; --err:#f85149; --info:#38bdf8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:13.5px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:10px 18px;min-height:54px;
+         background:#141b24;border-bottom:1px solid #27313f;flex-wrap:wrap;
+         position:sticky;top:0;z-index:20}
+  header h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.3px;color:#e6edf3;
+            white-space:nowrap;line-height:1.2;font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .mk-nav{display:inline-flex;align-items:center;gap:2px;background:#0b1017;
+          border:1px solid #27313f;border-radius:9px;padding:3px;flex-shrink:0}
+  .mk-nav a{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:6px;
+            font-size:13px;font-weight:500;line-height:1.2;color:#8b98a8;text-decoration:none;
+            white-space:nowrap;transition:background .15s,color .15s}
+  .mk-nav a:hover{color:#e6edf3;background:rgba(255,255,255,.05)}
+  .mk-nav a.active{background:#2f81f7;color:#fff;font-weight:600;box-shadow:0 1px 6px rgba(47,129,247,.35)}
+  .mk-nav .nav-step{display:inline-flex;align-items:center;justify-content:center;
+                    width:16px;height:16px;border-radius:50%;font-size:10.5px;font-weight:700;
+                    background:rgba(139,152,168,.18);color:inherit}
+  .mk-nav a.active .nav-step{background:rgba(255,255,255,.22);color:#fff}
+  .spacer{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#6b7280;margin-right:4px}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.err{background:var(--err)}
+  .pill{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);
+        color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .btn{background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+       padding:6px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:inherit;
+       transition:background .12s,border-color .12s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .btn:hover:not(:disabled){background:#243040;border-color:#3a4a60}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.primary:hover:not(:disabled){background:#1f6feb}
+  .btn.ok{background:#238636;border-color:#2ea043;color:#fff;font-weight:600}
+  .btn.warn{background:#3a2a10;border-color:#6b4f1d;color:#ffd48a}
+  .btn.danger{background:#4a1c20;border-color:#8a3030;color:#ffc4c8}
+  .btn.sm{padding:3px 8px;font-size:11.5px;border-radius:6px}
+  .btn.xs{padding:2px 6px;font-size:11px;border-radius:5px}
+  .btn.active-mode{background:#1d4e89;border-color:#3a82d6;color:#fff;font-weight:600}
+  .muted{color:var(--muted);font-size:12px}
+  input[type=text],input[type=number],select{
+    background:#0e141c;color:var(--fg);border:1px solid var(--line);border-radius:6px;
+    padding:4px 7px;font-size:12px;font-family:inherit;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+
+  main{display:grid;grid-template-columns:minmax(470px,1.06fr) minmax(540px,1fr);gap:14px;
+       padding:14px 18px 28px;max-width:1940px;margin:0 auto;align-items:start}
+  @media (max-width:1180px){main{grid-template-columns:1fr}.sticky-col{position:static}}
+  .sticky-col{position:sticky;top:66px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;
+           padding-bottom:7px;border-bottom:1px solid #202a36;flex-wrap:wrap}
+  .card-title{font-size:14px;font-weight:700;color:#eef4fb;display:flex;align-items:center;gap:7px}
+
+  /* 3D 视口 */
+  .v3d-bar{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:7px;font-size:12px}
+  .v3d-sep{width:1px;height:16px;background:var(--line);margin:0 2px}
+  .v3d-stage{position:relative;width:100%;height:520px;border-radius:8px;overflow:hidden;
+             background:radial-gradient(ellipse at 50% 42%, #132030 0%, #091019 60%, #05080d 100%);
+             border:1px solid #1e2d3f;user-select:none}
+  @media (max-height:820px){.v3d-stage{height:430px}}
+  .v3d-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #c3dGL{cursor:grab}
+  #c3dGL:active{cursor:grabbing}
+  #c3d2d{pointer-events:none}
+  .v3d-hud{position:absolute;left:10px;bottom:8px;padding:4px 10px;border-radius:6px;
+           background:rgba(9,15,24,0.82);border:1px solid rgba(56,82,110,0.48);
+           color:#a8d4ff;font-size:11.5px;pointer-events:none;backdrop-filter:blur(4px);max-width:75%;
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .v3d-legend{position:absolute;left:10px;top:8px;display:flex;gap:8px;flex-wrap:wrap;
+              padding:4px 9px;border-radius:6px;background:rgba(9,15,24,0.78);
+              border:1px solid rgba(56,82,110,0.42);font-size:11px;color:#cddae8;pointer-events:none}
+  .v3d-legend span{display:inline-flex;align-items:center;gap:4px}
+  .sw{width:9px;height:9px;border-radius:2px;display:inline-block}
+  .v3d-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+               background:rgba(7,11,17,0.72);color:#b7d9ff;font-size:13px;gap:8px;z-index:5}
+  .v3d-loading[hidden]{display:none}
+  .v3d-triad-lbl{position:absolute;right:10px;bottom:8px;padding:2px 7px;border-radius:5px;
+                 background:rgba(9,15,24,0.72);font-size:11px;font-family:Consolas,monospace;pointer-events:none}
+  .chk-lbl{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#c2d2e3;cursor:pointer;user-select:none}
+  .chk-lbl input{margin:0;cursor:pointer;accent-color:var(--accent)}
+
+  /* 选中项详情卡 */
+  .insp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;margin-bottom:9px}
+  .insp-box{background:#101720;border:1px solid #222e3d;border-radius:7px;padding:7px 9px}
+  .insp-box .k{font-size:11px;color:var(--muted);margin-bottom:2px}
+  .insp-box .v{font-weight:600;color:#eef5fc;word-break:break-all}
+  .insp-box.contact{border-left:3px solid #ff5c5c}
+  .insp-box.target{border-left:3px solid #4da3ff}
+  .insp-box.shell{border-left:3px solid #ff9f1c}
+  .insp-box.neighbor{border-left:3px solid #2dd4bf}
+  .insp-box.picked{border-left:3px solid #f59e0b}
+  .insp-link{cursor:pointer;text-decoration:underline dotted rgba(100,116,139,.65);text-underline-offset:2px}
+  .insp-link:hover{color:#2f81f7 !important}
+
+  /* 3D 点选零件过滤横幅 & 关联零件胶囊 */
+  .body-filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 11px;margin:8px 0 6px;
+                   border-radius:9px;background:#fffbeb;border:1px solid #fcd34d;color:#78350f;font-size:12px}
+  .body-filter-bar[hidden]{display:none !important}
+  .body-filter-bar .bf-name{font-weight:700;font-size:13px;color:#92400e;word-break:break-all}
+  .body-filter-bar .bf-stat{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:#78350f}
+  .body-filter-bar .bf-pill{padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.78);border:1px solid rgba(217,119,6,.28);font-weight:600;color:#92400e}
+  .body-filter-bar .bf-pill.err{color:#dc2626;border-color:#fca5a5;background:#fef2f2}
+  .body-filter-bar .bf-pill.ok{color:#047857;border-color:#86efac;background:#f0fdf4}
+  .nb-pills{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 8px;max-height:110px;overflow:auto}
+  .nb-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;
+           cursor:pointer;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;transition:background .12s,border-color .12s}
+  .nb-pill:hover{background:#dbeafe;border-color:#60a5fa}
+  .nb-pill.miss{background:#f0fdfa;border-color:#99f6e4;color:#0f766e}
+  .nb-pill.miss:hover{background:#ccfbf1;border-color:#2dd4bf}
+  .nb-pill .nb-cnt{font-size:10.5px;opacity:.78;font-weight:700}
+  .v3d-hover-tip{position:absolute;right:10px;top:8px;padding:3px 10px;border-radius:999px;
+                 background:rgba(15,23,42,0.84);border:1px solid rgba(255,255,255,0.18);
+                 color:#f8fafc;font-size:11.5px;font-weight:600;pointer-events:none;max-width:46%;
+                 white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 10px rgba(0,0,0,.22)}
+  .v3d-hover-tip[hidden]{display:none !important}
+
+  /* 右侧 KPI & 业务标签 */
+  .kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:9px}
+  @media (max-width:960px){.kpis{grid-template-columns:repeat(3,1fr)}}
+  .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 8px;cursor:pointer;transition:border-color .12s}
+  .kpi:hover{border-color:#446080}
+  .kpi .k{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px}
+  .kpi.err{border-color:#6b2626;background:#221417}.kpi.err .v{color:#ff8a8a}
+  .kpi.warn{border-color:#6b4f1d;background:#221c10}.kpi.warn .v{color:#ffd48a}
+  .kpi.ok{border-color:#1f5e3b;background:#112218}.kpi.ok .v{color:#7ee2a8}
+
+  .finding{border-left:3px solid var(--accent);padding:7px 10px;margin-bottom:6px;
+           background:#17202b;border-radius:0 6px 6px 0;font-size:12.5px}
+  .finding.error{border-left-color:var(--err);background:#241518}
+  .finding.warn{border-left-color:var(--warn);background:#231d12}
+  .finding.ok{border-left-color:var(--ok);background:#122219}
+  .finding .t{font-weight:600;color:#eef5fc}
+  .finding .d{color:var(--muted);font-size:11.5px;margin-top:2px}
+  .finding .a{color:#9fd2ff;font-size:11.5px;margin-top:2px}
+
+  .main-tabs{display:flex;gap:6px;margin:10px 0 8px;border-bottom:1px solid var(--line);padding-bottom:8px;flex-wrap:wrap}
+  .mtab{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:6px 13px;
+        border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .mtab:hover{color:var(--fg);border-color:#3a4f66}
+  .mtab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .mtab .cnt{font-size:11px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,.28)}
+  .mtab.active .cnt{background:rgba(255,255,255,.22)}
+  .pane{display:none}
+  .pane.active{display:block}
+
+  .subbox{background:#111720;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:9px}
+  .subbox summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#d6e4f2}
+  .sec-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 6px;flex-wrap:wrap}
+  .sec-hd h3{margin:0;font-size:13px;color:#d6e6f7;display:flex;align-items:center;gap:6px}
+  .filters{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .chip{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:3px 9px;
+        border-radius:999px;font-size:11.5px;cursor:pointer;white-space:nowrap}
+  .chip:hover{color:var(--fg);border-color:#3a4a60}
+  .chip.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:5px 7px;border-bottom:1px solid #1f2936;text-align:left;vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;position:sticky;top:0;background:#151d27;z-index:2}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tr.crow{cursor:pointer;transition:background .1s}
+  tr.crow:hover{background:#1b2635}
+  tr.crow.selected{background:#1f3552;box-shadow:inset 3px 0 0 #ff9f1c}
+  .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10.5px;margin:1px 2px 1px 0;white-space:nowrap}
+  .tag.err{background:#4a1d1d;color:#ffb4b4}
+  .tag.warn{background:#4a3510;color:#ffd48a}
+  .tag.info{background:#123a4a;color:#9fd2ff}
+  .tag.ok{background:#163825;color:#8ff0b8}
+  .tag.muted{background:#1d2633;color:#8b98a8}
+  .type-sel{background:#0e141c;color:var(--fg);border:1px solid var(--line);border-radius:5px;
+            padding:2px 4px;font-size:11.5px;max-width:102px}
+  .tbl-wrap{max-height:390px;overflow:auto;border:1px solid var(--line);border-radius:7px}
+  .batch-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 9px;margin-bottom:6px;
+             border-radius:7px;background:#121c2a;border:1px solid #264060;font-size:12px}
+  .batch-bar[hidden]{display:none !important}
+  .row-chk{width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--accent);vertical-align:middle}
+
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid #ffffff40;
+        border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #jobBanner{display:flex;align-items:center;gap:8px;padding:8px 11px;margin-bottom:9px;
+             border-radius:8px;background:#132133;border:1px solid #2b5485;color:#b8dcff;font-size:12.5px}
+  #jobBanner[hidden]{display:none !important}
+  #toast{position:fixed;right:20px;bottom:20px;background:#1f6feb;color:#fff;padding:9px 15px;
+         border-radius:8px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.45);
+         opacity:0;pointer-events:none;transition:opacity .2s;z-index:999}
+  #toast.show{opacity:1}
+</style>
+<link rel="stylesheet" href="/static/meshkit-theme.css?v=macos4">
+<script src="/static/mk-icons.js?v=3" defer></script>
+<script src="/static/ai-bridge.js?v=macos2" defer></script>
+<script src="/static/ai-float.js?v=4" defer></script>
+</head>
+<body>
+
+<header>
+  <h1>MeshKit AI</h1>
+  <nav class="mk-nav" aria-label="模块切换">
+    <a href="/scdm"><span class="nav-step">1</span>模型体检</a>
+    <a href="/organize"><span class="nav-step">2</span>重命名分组</a>
+    <a href="/contacts" class="active"><span class="nav-step">3</span>接触关系</a>
+    <a href="/"><span class="nav-step">4</span>网格划分</a>
+    <a href="/solve"><span class="nav-step">5</span>求解监控</a>
+    <a href="/fluent"><span class="nav-step">6</span>Fluent 设置</a>
+    <a href="/report"><span class="nav-step">7</span>截图报告</a>
+  </nav>
+  <span class="pill" id="mechPill"><span class="dot" id="mechDot"></span><span id="mechTxt">检测 Mechanical…</span></span>
+  <span class="spacer"></span>
+  <button class="btn" id="btnReload3d" onclick="loadMech3D(true)" title="从 Mechanical 重新提取最新 3D 几何面片与特征边">🔄 刷新 3D</button>
+  <button class="btn primary" id="btnTopScan" onclick="scanAll(false)">🔍 全面扫描接触</button>
+  <span class="pill" id="verTag">v—</span>
+</header>
+
+<main>
+  <!-- 左列：实时 3D 定位模型 + 当前选中项操作面板 -->
+  <div class="col-left sticky-col">
+    <section class="card" style="padding:10px 12px">
+      <div class="v3d-bar">
+        <button class="btn xs active-mode" data-vmode="solid" onclick="setViewMode('solid')" title="实体着色 + B-Rep 特征边；选中项时其余零件自动玻璃透视">💎 实体</button>
+        <button class="btn xs" data-vmode="xray" onclick="setViewMode('xray')" title="全局半透明透视，直穿外板看内部接触">👻 透视</button>
+        <button class="btn xs" data-vmode="wire" onclick="setViewMode('wire')" title="纯 CAD B-Rep 特征线框">🔲 线框</button>
+        <span class="v3d-sep"></span>
+        <button class="btn xs" onclick="setPreset('iso')">轴测</button>
+        <button class="btn xs" onclick="setPreset('front')">正视</button>
+        <button class="btn xs" onclick="setPreset('side')">侧视</button>
+        <button class="btn xs" onclick="setPreset('top')">俯视</button>
+        <button class="btn xs" onclick="setPreset('bottom')">仰视</button>
+        <button class="btn xs" onclick="resetCamera()" title="恢复全模型视角">🎯 全览</button>
+        <span class="spacer"></span>
+        <label class="chk-lbl" title="点击右侧任意漏接触或误接触时，自动拉近 3D 镜头对准问题位置">
+          <input type="checkbox" id="chkAutoFocus" checked> 自动聚焦
+        </label>
+        <label class="chk-lbl" title="隐藏其余无关零件，仅保留当前选中的零件及其关联零件，360° 零遮挡查看接触与间隙">
+          <input type="checkbox" id="chkIsolatePair" onchange="onIsolateToggle()"> 仅看高亮件
+        </label>
+        <label class="chk-lbl" title="全览模式下在 3D 模型上标出漏接触（洋红）与隔空误接触（琥珀）图钉，点击即定位">
+          <input type="checkbox" id="chkHotspots" checked onchange="render3D()"> 异常热点
+        </label>
+        <label class="chk-lbl" title="点击列表项时同步在 ANSYS Mechanical 中高亮选中并缩放">
+          <input type="checkbox" id="chkSyncMech" checked> 同步 Mechanical
+        </label>
+      </div>
+
+      <div class="v3d-stage" id="c3dStage">
+        <canvas id="c3dGL"></canvas>
+        <canvas id="c3d2d"></canvas>
+        <div class="v3d-legend">
+          <span><i class="sw" style="background:#f59e0b"></i>点选零件/壳体</span>
+          <span><i class="sw" style="background:#ff5252"></i>Contact 接触体</span>
+          <span><i class="sw" style="background:#409eff"></i>Target/关联邻件</span>
+          <span><i class="sw" style="background:#2dd4bf"></i>紧邻漏连件</span>
+          <span><i class="sw" style="background:#ff2e63"></i>漏连壳体边</span>
+        </div>
+        <div class="v3d-hover-tip" id="v3dHoverTip" hidden></div>
+        <div class="v3d-hud" id="v3dHud">等待连接 Mechanical 并加载 3D 模型…</div>
+        <div class="v3d-triad-lbl"><span style="color:#ff6b6b">X</span> <span style="color:#5ee68a">Y</span> <span style="color:#59a8ff">Z</span></div>
+        <div class="v3d-loading" id="v3dLoading"><span class="spin"></span><span id="v3dLoadTxt">正在从 Mechanical 提取 3D 几何模型…</span></div>
+      </div>
+    </section>
+
+    <!-- 当前选中项实时详情与快捷修复卡 -->
+    <section class="card" id="inspectorCard">
+      <div class="card-hd" style="margin-bottom:7px;padding-bottom:6px">
+        <div class="card-title" id="inspTitle">当前定位对象：全览模式（点击右侧任意漏接触 / 误接触或 3D 热点图钉）</div>
+        <button class="btn xs" id="btnClearSel" hidden onclick="clearSelection()">✖ 返回全览</button>
+      </div>
+      <div id="inspBody" class="muted" style="font-size:12px;line-height:1.6">
+        • 点击右侧 <b>「⚠ 应接触未接触」</b>：3D 模型以 <b style="color:#ff9f1c">橙色</b> 标出波纹板/中面壳体、<b style="color:#2dd4bf">青色</b> 标出紧邻梁柱，并用 <b style="color:#ff4d7d">霓虹红粗线</b> 直接画出每一段漏连的外边界边，支持一键 <b>+ 补建接触</b>。<br>
+        • 点击右侧 <b>「🚫 不应接触却接触」</b>：3D 模型以 <b style="color:#ff7878">红/蓝</b> 标出误粘连两体及面间距，支持一键 <b>直接删除重复</b>、抑制隔空误连或修改接触类型。
+      </div>
+    </section>
+  </div>
+
+  <!-- 右列：参数阈值 + KPI + 3 大核心标签页 -->
+  <div class="col-right">
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title">Mechanical 接触双向体检（漏接触 + 误接触）</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <label class="muted" title="现有接触面间距大于此值判定为「隔空误接触」">
+            误接触 &gt;<input type="number" id="gapTolInp" value="3.0" step="0.5" min="0.1" max="200" style="width:48px">mm
+          </label>
+          <label class="muted" title="未建接触的实体面距小于等于此值判定为「漏接触」">
+            实体漏连 ≤<input type="number" id="missTolInp" value="3.0" step="0.5" min="0.1" max="50" style="width:48px">mm
+          </label>
+          <label class="muted" title="中面壳体（波纹板）外边界边距邻体小于等于此值且无接触判定为「边界漏接触」">
+            壳体边 ≤<input type="number" id="shellTolInp" value="8.0" step="1" min="0.5" max="80" style="width:48px">mm
+          </label>
+          <button class="btn primary sm" id="btnScanConn" onclick="analyzeContacts()">🔍 扫描分析</button>
+        </div>
+      </div>
+
+      <!-- 实时异步进度条 + 停止 / 解卡 -->
+      <div id="jobBanner" hidden>
+        <span class="spin"></span>
+        <span id="jobTxt" style="flex:1">正在执行…</span>
+        <button class="btn danger xs" onclick="cancelJob()" title="向 Mechanical 发送中断信号并解除等待">■ 停止</button>
+        <button class="btn xs" onclick="resetBridgeLock()" title="若 Mechanical 已结束但界面仍显示忙碌，点此解除锁定">解除卡住</button>
+      </div>
+
+      <div class="kpis" id="kpiGrid">
+        <div class="kpi" onclick="switchMainTab('missing')"><div class="k">波纹板/壳边漏连</div><div class="v">—</div></div>
+        <div class="kpi" onclick="switchMainTab('missing')"><div class="k">实体漏接触</div><div class="v">—</div></div>
+        <div class="kpi" onclick="switchMainTab('missing')"><div class="k">孤立/脱离体</div><div class="v">—</div></div>
+        <div class="kpi" onclick="switchMainTab('false')"><div class="k">隔空误粘连</div><div class="v">—</div></div>
+        <div class="kpi" onclick="switchMainTab('false')"><div class="k">重复接触</div><div class="v">—</div></div>
+        <div class="kpi" onclick="switchMainTab('all')"><div class="k">有效唯一对</div><div class="v">—</div></div>
+      </div>
+
+      <details class="subbox" id="findingsWrap" open>
+        <summary id="findingsSummary">智能诊断结论</summary>
+        <div id="findingsBox" style="margin-top:7px"><div class="muted">等待扫描 Mechanical 接触关系…</div></div>
+      </details>
+
+      <!-- 3D 点选零件筛选条（点击 3D 任意零件后自动激活，全页联动过滤） -->
+      <div class="body-filter-bar" id="bodyFilterBar" hidden></div>
+
+      <!-- 三大主标签页 -->
+      <div class="main-tabs">
+        <button type="button" class="mtab active" data-mtab="missing" onclick="switchMainTab('missing')">
+          ⚠ 应接触未接触 <span class="cnt" id="cntMissing">0</span>
+        </button>
+        <button type="button" class="mtab" data-mtab="false" onclick="switchMainTab('false')">
+          🗑 建议删除 / 误接触 <span class="cnt" id="cntFalse">0</span>
+        </button>
+        <button type="button" class="mtab" data-mtab="all" onclick="switchMainTab('all')">
+          📋 全部接触与接触组 <span class="cnt" id="cntAll">0</span>
+        </button>
+      </div>
+
+      <!-- TAB 1：应接触未接触（波纹板/壳体逐边漏连 + 实体漏接触 + 孤立体） -->
+      <div class="pane active" id="pane_missing">
+        <div class="sec-hd">
+          <h3>🌊 中面壳体（波纹板等）外边界逐边漏接触 <span class="muted" id="shellGapSub"></span></h3>
+          <input type="text" id="shellSearchInp" placeholder="搜波纹板名 / 方位 / 相邻梁柱…" style="width:200px" oninput="renderShellGaps()">
+        </div>
+        <div class="batch-bar" id="shellBatchBar" hidden>
+          <span style="color:#8ff0b8;font-weight:600">已勾选 <b id="shellSelCnt">0</b> 处壳体边</span>
+          <button class="btn ok xs" onclick="batchCreateMissing('shell')">+ 一键补建已选接触</button>
+          <button class="btn xs" onclick="selectAllMissing('shell')">全选当前</button>
+          <button class="btn xs" onclick="clearMissingChecked('shell')">清空勾选</button>
+          <span class="muted" style="font-size:11px">（支持 Shift 连选，全部建入 MeshKit_补建接触 组）</span>
+        </div>
+        <div class="tbl-wrap" id="shellGapsBox" style="max-height:260px;margin-bottom:10px">
+          <div class="muted" style="padding:14px;text-align:center">等待扫描…</div>
+        </div>
+
+        <div class="sec-hd">
+          <h3>📦 平行面贴合漏接触（实体 / 壳面共面贴合） <span class="muted" id="solidMissSub"></span></h3>
+          <input type="text" id="missSearchInp" placeholder="搜零件名…" style="width:180px" oninput="renderSolidMissing()">
+        </div>
+        <div class="batch-bar" id="solidBatchBar" hidden>
+          <span style="color:#8ff0b8;font-weight:600">已勾选 <b id="solidSelCnt">0</b> 对实体</span>
+          <button class="btn ok xs" onclick="batchCreateMissing('solid')">+ 一键补建已选接触</button>
+          <button class="btn xs" onclick="selectAllMissing('solid')">全选当前</button>
+          <button class="btn xs" onclick="clearMissingChecked('solid')">清空勾选</button>
+          <span class="muted" style="font-size:11px">（支持 Shift 连选，全部建入 MeshKit_补建接触 组）</span>
+        </div>
+        <div class="tbl-wrap" id="solidMissBox" style="max-height:220px;margin-bottom:10px">
+          <div class="muted" style="padding:14px;text-align:center">等待扫描…</div>
+        </div>
+
+        <div id="isolatedBox"></div>
+      </div>
+
+      <!-- TAB 2：建议删除 / 不应接触却接触（自动归集隔空/残缺边/T型垂直壳面-面/重复/问号/自接触） -->
+      <div class="pane" id="pane_false">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+          <button class="btn danger sm" id="btnDelSuggest" disabled onclick="batchDelete('suggest')" title="直接高速删除全部「建议删除」项（含隔空误粘连、残缺边接触、T型壳面-面误连、重复项与问号）">🗑 一键删除建议项</button>
+          <button class="btn ok sm" id="btnMergeSplit" disabled onclick="mergeSplitContacts()" title="把同一对零件贴合到同一目标面、但被拆分成多条的接触合并成 1 条完整接触">🔗 合并同面拆分</button>
+          <button class="btn warn sm" id="btnGroupDel" disabled onclick="groupDeleteInMech()" title="不直接删除，先把全部「建议删除」项在 Mechanical 模型树里归入「MeshKit_待删除」文件夹，方便复核后一键删除">📁 归入 Mechanical 待删组</button>
+          <button class="btn danger sm" id="btnDelDup" disabled onclick="batchDelete('dup')" title="仅删除重复接触（整组冗余自动秒删）">删重复</button>
+          <button class="btn sm" id="btnSuppLargeGap" disabled onclick="batchSuppress('large_gap')" title="仅抑制隔空误粘连接触">抑隔空</button>
+          <button class="btn danger sm" id="btnDelBrk" disabled onclick="batchDelete('broken')" title="仅删除问号失效接触">删问号</button>
+          <span class="spacer"></span>
+          <input type="text" id="falseSearchInp" placeholder="搜接触名 / 零件名 / 原因…" style="width:170px" oninput="renderFalseTable()">
+        </div>
+        <div class="filters" id="falseFilterBar"></div>
+        <div class="batch-bar" id="falseBatchBar" hidden>
+          <span style="color:#9fd2ff;font-weight:600">已勾选 <b id="falseSelCnt">0</b> 条</span>
+          <button class="btn danger xs" onclick="batchDeleteChecked()">🗑 批量删除已选</button>
+          <button class="btn warn xs" onclick="batchSuppressChecked()">⏸ 批量抑制已选</button>
+          <button class="btn xs" onclick="selectAllVisible('false')">全选当前筛选</button>
+          <button class="btn xs" onclick="clearChecked()">清空勾选</button>
+          <span class="muted" style="font-size:11px">（支持按住 Shift 区间连选）</span>
+        </div>
+        <div class="tbl-wrap" id="falseTableBox">
+          <div class="muted" style="padding:16px;text-align:center">等待扫描…</div>
+        </div>
+      </div>
+
+      <!-- TAB 3：全部接触与接触组 -->
+      <div class="pane" id="pane_all">
+        <div id="groupsBox"></div>
+        <div style="display:flex;gap:6px;align-items:center;margin:8px 0 6px;flex-wrap:wrap">
+          <select id="groupFilterSel" onchange="renderAllTable()" style="max-width:155px">
+            <option value="">全部接触组</option>
+          </select>
+          <input type="text" id="allSearchInp" placeholder="搜接触名 / 零件名 / 类型…" style="flex:1;min-width:150px" oninput="renderAllTable()">
+          <button class="btn sm" id="btnRenameDef" disabled onclick="renameByDef()" title="批量按 Mechanical 定义重命名为 Bonded - 体A To 体B">🏷 按定义重命名</button>
+          <span class="muted" id="allCountTxt" style="font-size:11.5px;white-space:nowrap"></span>
+        </div>
+        <div class="batch-bar" id="allBatchBar" hidden>
+          <span style="color:#9fd2ff;font-weight:600">已勾选 <b id="allSelCnt">0</b> 条</span>
+          <button class="btn danger xs" onclick="batchDeleteChecked()">🗑 批量删除已选</button>
+          <button class="btn warn xs" onclick="batchSuppressChecked()">⏸ 批量抑制已选</button>
+          <button class="btn xs" onclick="selectAllVisible('all')">全选当前筛选</button>
+          <button class="btn xs" onclick="clearChecked()">清空勾选</button>
+          <span class="muted" style="font-size:11px">（支持按住 Shift 区间连选）</span>
+        </div>
+        <div class="tbl-wrap" id="allTableBox">
+          <div class="muted" style="padding:16px;text-align:center">等待扫描…</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function esc(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function toast(msg, ms = 3400){
+  const el = $('toast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+  return await r.json();
+}
+
+/* ==================== 离线 WebGL 3D 渲染引擎（MK3D） ==================== */
+class ContactsGLViewer {
+  constructor(canvas){
+    this.canvas = canvas;
+    this.ok = false;
+    this.mesh = null;
+    const opts = { antialias: true, alpha: true, depth: true, preserveDrawingBuffer: false };
+    const gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
+    if(!gl || !gl.getExtension('OES_element_index_uint')) return;
+    this.gl = gl;
+    this._initShaders();
+    if(!this.shadedProg || !this.edgeProg) return;
+    this.posBuf = gl.createBuffer();
+    this.nrmBuf = gl.createBuffer();
+    this.triBuf = gl.createBuffer();
+    this.edgePosBuf = gl.createBuffer();
+    this.pickFbo = null;
+    this.pickTex = null;
+    this.pickDepth = null;
+    this.pickW = 0;
+    this.pickH = 0;
+    this.pickFboBroken = false;
+    this.ok = true;
+  }
+  _compile(type, src){
+    const gl = this.gl;
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ gl.deleteShader(s); return null; }
+    return s;
+  }
+  _link(vs, fs){
+    const gl = this.gl;
+    const v = this._compile(gl.VERTEX_SHADER, vs);
+    const f = this._compile(gl.FRAGMENT_SHADER, fs);
+    if(!v || !f) return null;
+    const p = gl.createProgram();
+    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+    gl.deleteShader(v); gl.deleteShader(f);
+    if(!gl.getProgramParameter(p, gl.LINK_STATUS)){ gl.deleteProgram(p); return null; }
+    return p;
+  }
+  _initShaders(){
+    const gl = this.gl;
+    this.shadedProg = this._link(`
+      attribute vec3 aPos; attribute vec3 aNorm;
+      uniform mat4 uMVP; uniform mat3 uViewMat;
+      varying vec3 vNorm;
+      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); vNorm = uViewMat * aNorm; }
+    `, `
+      precision mediump float;
+      varying vec3 vNorm;
+      uniform vec3 uColor; uniform float uAlpha; uniform float uBoost;
+      void main(){
+        vec3 N = normalize(vNorm);
+        if(!gl_FrontFacing) N = -N;
+        vec3 V = vec3(0.0, 0.0, 1.0);
+        vec3 L1 = normalize(vec3(0.52, 0.72, 0.46));
+        vec3 L2 = normalize(vec3(-0.68, -0.22, 0.36));
+        vec3 L3 = normalize(vec3(0.05, 0.35, -0.93));
+        float d1 = max(dot(N, L1), 0.0), d2 = max(dot(N, L2), 0.0), d3 = max(dot(N, L3), 0.0);
+        float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 32.0) * 0.25;
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 2.4) * 0.14;
+        float hemi = 0.25 + 0.10 * (N.y * 0.5 + 0.5);
+        vec3 col = uColor * (hemi + 0.58 * d1 + 0.22 * d2 + 0.12 * d3 + uBoost)
+                 + vec3(0.92, 0.96, 1.0) * spec + mix(uColor, vec3(0.78, 0.90, 1.0), 0.5) * rim;
+        gl_FragColor = vec4(col, uAlpha);
+      }
+    `);
+    this.edgeProg = this._link(`
+      attribute vec3 aPos; uniform mat4 uMVP;
+      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }
+    `, `
+      precision mediump float; uniform vec4 uEdgeColor;
+      void main(){ gl_FragColor = uEdgeColor; }
+    `);
+    this.pickProg = this._link(`
+      attribute vec3 aPos; uniform mat4 uMVP;
+      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }
+    `, `
+      precision mediump float; uniform vec3 uPickCol;
+      void main(){ gl_FragColor = vec4(uPickCol, 1.0); }
+    `);
+    if(this.shadedProg){
+      this.locS = {
+        aPos: gl.getAttribLocation(this.shadedProg, 'aPos'),
+        aNorm: gl.getAttribLocation(this.shadedProg, 'aNorm'),
+        uMVP: gl.getUniformLocation(this.shadedProg, 'uMVP'),
+        uViewMat: gl.getUniformLocation(this.shadedProg, 'uViewMat'),
+        uColor: gl.getUniformLocation(this.shadedProg, 'uColor'),
+        uAlpha: gl.getUniformLocation(this.shadedProg, 'uAlpha'),
+        uBoost: gl.getUniformLocation(this.shadedProg, 'uBoost'),
+      };
+    }
+    if(this.edgeProg){
+      this.locE = {
+        aPos: gl.getAttribLocation(this.edgeProg, 'aPos'),
+        uMVP: gl.getUniformLocation(this.edgeProg, 'uMVP'),
+        uEdgeColor: gl.getUniformLocation(this.edgeProg, 'uEdgeColor'),
+      };
+    }
+    if(this.pickProg){
+      this.locP = {
+        aPos: gl.getAttribLocation(this.pickProg, 'aPos'),
+        uMVP: gl.getUniformLocation(this.pickProg, 'uMVP'),
+        uPickCol: gl.getUniformLocation(this.pickProg, 'uPickCol'),
+      };
+    }
+  }
+  setMesh(meshData){
+    if(!this.ok || !meshData) return;
+    const gl = this.gl;
+    this.mesh = meshData;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.norm, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, meshData.tris, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.edgePos, gl.STATIC_DRAW);
+  }
+  _resize(){
+    const cv = this.canvas, rect = cv.getBoundingClientRect();
+    if(rect.width < 20 || rect.height < 20) return false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const tw = Math.round(rect.width * dpr), th = Math.round(rect.height * dpr);
+    if(cv.width !== tw || cv.height !== th){ cv.width = tw; cv.height = th; }
+    return true;
+  }
+  computeMatrices(cam, ob, W, H){
+    const cx = cam.target ? cam.target[0] : (ob.min[0] + ob.max[0]) * 0.5;
+    const cy = cam.target ? cam.target[1] : (ob.min[1] + ob.max[1]) * 0.5;
+    const cz = cam.target ? cam.target[2] : (ob.min[2] + ob.max[2]) * 0.5;
+    const span = Math.max(ob.max[0]-ob.min[0], ob.max[1]-ob.min[1], ob.max[2]-ob.min[2], 1.0);
+    const cyaw = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const rx0 = cyaw, rx1 = 0.0, rx2 = -syaw;
+    const ry0 = -syaw * sp, ry1 = cp, ry2 = -cyaw * sp;
+    const rz0 = syaw * cp, rz1 = sp, rz2 = cyaw * cp;
+    const aspect = W / Math.max(H, 1);
+    const halfH = (span * 0.62) / Math.max(cam.zoom || 1.0, 0.15);
+    const halfW = halfH * aspect;
+    const sx = 1.0 / halfW, sy = 1.0 / halfH, sz = -1.0 / (span * 5.0);
+    const dcx = rx0*cx + rx1*cy + rx2*cz, dcy = ry0*cx + ry1*cy + ry2*cz, dcz = rz0*cx + rz1*cy + rz2*cz;
+    const ox = -dcx * sx + (cam.panX || 0) * halfH * sx;
+    const oy = -dcy * sy + (cam.panY || 0) * halfH * sy;
+    const oz = -dcz * sz;
+    const mvp = new Float32Array([rx0*sx, ry0*sy, rz0*sz, 0, rx1*sx, ry1*sy, rz1*sz, 0, rx2*sx, ry2*sy, rz2*sz, 0, ox, oy, oz, 1]);
+    const vmat = new Float32Array([rx0, ry0, rz0, rx1, ry1, rz1, rx2, ry2, rz2]);
+    const project = (x, y, z) => {
+      const ndcX = mvp[0]*x + mvp[4]*y + mvp[8]*z + mvp[12];
+      const ndcY = mvp[1]*x + mvp[5]*y + mvp[9]*z + mvp[13];
+      const ndcZ = mvp[2]*x + mvp[6]*y + mvp[10]*z + mvp[14];
+      return [(ndcX * 0.5 + 0.5) * W, (0.5 - ndcY * 0.5) * H, ndcZ];
+    };
+    return { mvp, vmat, project, span, W, H, rx0, rx1, rx2, ry0, ry1, ry2, rz0, rz1, rz2 };
+  }
+  render(cam, classifyFn){
+    if(!this.ok || !this.mesh || !this._resize()) return null;
+    const gl = this.gl, W = this.canvas.width, H = this.canvas.height;
+    const hdr = this.mesh.header, bodies = hdr.bodies || [];
+    const ob = hdr.overall_bbox || {min:[0,0,0], max:[1000,1000,1000]};
+    const mats = this.computeMatrices(cam, ob, W, H);
+    const mode = cam.mode || 'solid';
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
+
+    const bgList = [], hlList = [];
+    for(const b of bodies){
+      const st = classifyFn ? classifyFn(b) : {visible: true, hl: false};
+      if(!st || !st.visible) continue;
+      if(st.hl) hlList.push({b, col: st.color, edge: st.edgeColor, hover: !!st.hover});
+      else bgList.push({b, hover: !!st.hover});
+    }
+    const bindShaded = () => {
+      gl.useProgram(this.shadedProg);
+      gl.uniformMatrix4fv(this.locS.uMVP, false, mats.mvp);
+      gl.uniformMatrix3fv(this.locS.uViewMat, false, mats.vmat);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf); gl.enableVertexAttribArray(this.locS.aPos); gl.vertexAttribPointer(this.locS.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf); gl.enableVertexAttribArray(this.locS.aNorm); gl.vertexAttribPointer(this.locS.aNorm, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf);
+    };
+    const bindEdges = () => {
+      gl.useProgram(this.edgeProg);
+      gl.uniformMatrix4fv(this.locE.uMVP, false, mats.mvp);
+      if(this.locS && this.locS.aNorm >= 0) gl.disableVertexAttribArray(this.locS.aNorm);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuf); gl.enableVertexAttribArray(this.locE.aPos); gl.vertexAttribPointer(this.locE.aPos, 3, gl.FLOAT, false, 0, 0);
+    };
+
+    const hasHL = hlList.length > 0;
+    if(mode === 'wire'){
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      bindEdges();
+      for(const it of bgList){
+        if(!it.b.edge_count) continue;
+        if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.0, 0.48, 1.0, 1.0);
+        else gl.uniform4f(this.locE.uEdgeColor, 0.09, 0.15, 0.25, hasHL ? 0.24 : 0.85);
+        gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      }
+      for(const it of hlList){
+        if(!it.b.edge_count) continue;
+        gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 1.0);
+        gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      }
+      return mats;
+    }
+
+    if(hasHL){
+      gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
+      bindShaded();
+      for(const it of hlList){
+        if(!it.b.tri_count) continue;
+        gl.uniform3f(this.locS.uColor, it.col[0], it.col[1], it.col[2]);
+        gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, it.hover ? 0.28 : 0.16);
+        gl.drawElements(gl.TRIANGLES, it.b.tri_count*3, gl.UNSIGNED_INT, it.b.tri_start*12);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      bindEdges();
+      for(const it of hlList){
+        if(!it.b.edge_count) continue;
+        gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 0.98);
+        gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
+      }
+    }
+
+    const bgTranslucent = hasHL || mode === 'xray';
+    if(bgList.length){
+      if(bgTranslucent){
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+        bindShaded();
+        const alpha = hasHL ? 0.16 : 0.28;
+        for(const it of bgList){
+          const b = it.b;
+          if(!b.tri_count) continue;
+          if(it.hover){
+            gl.uniform3f(this.locS.uColor, 0.22, 0.56, 0.96);
+            gl.uniform1f(this.locS.uAlpha, Math.min(0.65, alpha + 0.35)); gl.uniform1f(this.locS.uBoost, 0.18);
+          }else{
+            gl.uniform3f(this.locS.uColor, b.is_shell ? 0.20 : 0.28, b.is_shell ? 0.42 : 0.34, b.is_shell ? 0.58 : 0.44);
+            gl.uniform1f(this.locS.uAlpha, alpha); gl.uniform1f(this.locS.uBoost, 0.0);
+          }
+          gl.drawElements(gl.TRIANGLES, b.tri_count*3, gl.UNSIGNED_INT, b.tri_start*12);
+        }
+        bindEdges();
+        for(const it of bgList){
+          const b = it.b;
+          if(!b.edge_count) continue;
+          if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.0, 0.48, 1.0, 0.95);
+          else gl.uniform4f(this.locE.uEdgeColor, 0.10, 0.16, 0.26, hasHL ? 0.28 : 0.56);
+          gl.drawArrays(gl.LINES, b.edge_start*2, b.edge_count*2);
+        }
+        gl.depthMask(true);
+      }else{
+        gl.depthMask(true); gl.disable(gl.BLEND);
+        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
+        bindShaded();
+        for(const it of bgList){
+          const b = it.b;
+          if(!b.tri_count) continue;
+          if(it.hover){
+            gl.uniform3f(this.locS.uColor, 0.20, 0.56, 0.96);
+            gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.18);
+          }else{
+            gl.uniform3f(this.locS.uColor, b.is_shell ? 0.22 : 0.31, b.is_shell ? 0.44 : 0.37, b.is_shell ? 0.60 : 0.46);
+            gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.0);
+          }
+          gl.drawElements(gl.TRIANGLES, b.tri_count*3, gl.UNSIGNED_INT, b.tri_start*12);
+        }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        bindEdges();
+        for(const it of bgList){
+          const b = it.b;
+          if(!b.edge_count) continue;
+          if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.02, 0.34, 0.85, 0.98);
+          else gl.uniform4f(this.locE.uEdgeColor, 0.05, 0.08, 0.13, 0.85);
+          gl.drawArrays(gl.LINES, b.edge_start*2, b.edge_count*2);
+        }
+      }
+    }
+    return mats;
+  }
+  _ensurePickFbo(W, H){
+    if(this.pickFboBroken || !this.pickProg) return false;
+    const gl = this.gl;
+    if(this.pickFbo && this.pickW === W && this.pickH === H) return true;
+    try{
+      if(!this.pickFbo) this.pickFbo = gl.createFramebuffer();
+      if(!this.pickTex) this.pickTex = gl.createTexture();
+      if(!this.pickDepth) this.pickDepth = gl.createRenderbuffer();
+      gl.bindTexture(gl.TEXTURE_2D, this.pickTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.pickDepth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, W, H);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.pickTex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.pickDepth);
+      const ok = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      if(!ok){ this.pickFboBroken = true; return false; }
+      this.pickW = W; this.pickH = H;
+      return true;
+    }catch(e){
+      this.pickFboBroken = true;
+      try{ gl.bindFramebuffer(gl.FRAMEBUFFER, null); }catch(_){}
+      return false;
+    }
+  }
+  pickBody(cam, cssX, cssY, visibleFn, radius){
+    if(!this.ok || !this.mesh || !this._resize()) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if(rect.width < 20 || rect.height < 20) return null;
+    const W = this.canvas.width, H = this.canvas.height;
+    const bodies = this.mesh.header.bodies || [];
+    if(!bodies.length) return null;
+    const ob = this.mesh.header.overall_bbox || {min:[0,0,0], max:[1000,1000,1000]};
+    const mats = this.computeMatrices(cam, ob, W, H);
+    const px = Math.max(0, Math.min(W - 1, Math.round(cssX * (W / rect.width))));
+    const py = Math.max(0, Math.min(H - 1, H - 1 - Math.round(cssY * (H / rect.height))));
+    if(this._ensurePickFbo(W, H)){
+      const gl = this.gl;
+      const r = Math.max(0, radius == null ? 2 : radius);
+      const sx = Math.max(0, px - r), sy = Math.max(0, py - r);
+      const ex = Math.min(W - 1, px + r), ey = Math.min(H - 1, py + r);
+      const sw = ex - sx + 1, sh = ey - sy + 1;
+      try{
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
+        gl.viewport(0, 0, W, H);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(sx, sy, sw, sh);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+        gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.useProgram(this.pickProg);
+        gl.uniformMatrix4fv(this.locP.uMVP, false, mats.mvp);
+        if(this.locS && this.locS.aNorm >= 0) gl.disableVertexAttribArray(this.locS.aNorm);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+        gl.enableVertexAttribArray(this.locP.aPos);
+        gl.vertexAttribPointer(this.locP.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf);
+        for(let i = 0; i < bodies.length; i++){
+          const b = bodies[i];
+          if(!b.tri_count) continue;
+          if(visibleFn && !visibleFn(b)) continue;
+          const id = i + 1;
+          gl.uniform3f(this.locP.uPickCol, (id & 255) / 255.0, ((id >> 8) & 255) / 255.0, ((id >> 16) & 255) / 255.0);
+          gl.drawElements(gl.TRIANGLES, b.tri_count * 3, gl.UNSIGNED_INT, b.tri_start * 12);
+        }
+        const buf = new Uint8Array(sw * sh * 4);
+        gl.readPixels(sx, sy, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        let bestId = 0, bestDist2 = 1e9;
+        for(let dy = 0; dy < sh; dy++){
+          for(let dx = 0; dx < sw; dx++){
+            const off = (dy * sw + dx) * 4;
+            const id = buf[off] + (buf[off + 1] << 8) + (buf[off + 2] << 16);
+            if(id > 0 && id <= bodies.length){
+              const d2 = (sx + dx - px) * (sx + dx - px) + (sy + dy - py) * (sy + dy - py);
+              if(d2 < bestDist2){ bestDist2 = d2; bestId = id; }
+            }
+          }
+        }
+        return bestId > 0 ? bodies[bestId - 1] : null;
+      }finally{
+        gl.disable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+    }
+    return null;
+  }
+}
+
+/* ==================== 全局状态 ==================== */
+let GL_VIEW = null, MESH_DATA = null, CONN_DATA = null;
+let MAIN_TAB = 'missing';   // missing | false | all
+let FALSE_FILTER = 'delete_suggest';
+let SELECTED = null;        // {kind: 'body'|'contact'|'shell_edge'|'missing_solid'|'isolated', item, idx}
+let BODY_FILTER = null;     // {name, oid, is_shell, bbox} — 3D 点选零部件过滤状态
+let HOVER_BODY = null;      // 当前鼠标悬停的 3D 零件名
+let _HOVER_PICK_OK = true;  // 悬停拾取性能自适应保护
+let _LAST_HOVER_TS = 0;
+let CHECKED_OIDS = new Set();
+let LAST_CHK_OID = null;
+let VISIBLE_OIDS = { false: [], all: [] };
+let CHECKED_MISSING = { shell: new Set(), solid: new Set() };
+let LAST_MISS_IDX = { shell: null, solid: null };
+let VISIBLE_MISSING = { shell: [], solid: [] };
+let HOTSPOT_HITS = [];
+let JOB_BUSY = false, _PROG_TIMER = null;
+
+const CAM = {
+  yaw: -0.62, pitch: 0.38, zoom: 1.0, panX: 0.0, panY: 0.0,
+  target: null, mode: 'solid', drag: false, dragMode: 'orbit', lx: 0, ly: 0, downX: 0, downY: 0,
+};
+
+const TAG_META = {
+  broken:             {label: '失效问号', cls: 'err'},
+  self_contact:       {label: '同体自接触', cls: 'err'},
+  partial_shell_edge: {label: '残缺边接触', cls: 'err'},
+  large_gap:          {label: '隔空误粘连', cls: 'warn'},
+  t_joint_face:       {label: 'T型壳面-面', cls: 'warn'},
+  wide_scope:         {label: '宽选远处面', cls: 'warn'},
+  duplicate:          {label: '重复接触', cls: 'warn'},
+  zero_friction:      {label: '摩擦系数=0', cls: 'warn'},
+  heavy_faces:        {label: '多面(≥25)', cls: 'info'},
+  shell_no_thick:     {label: '壳厚未开', cls: 'info'},
+};
+const DELETE_SUGGEST_KEYS = ['broken', 'self_contact', 'partial_shell_edge', 'large_gap', 't_joint_face', 'duplicate'];
+const FALSE_KEYS = ['broken', 'self_contact', 'partial_shell_edge', 'large_gap', 't_joint_face', 'wide_scope', 'duplicate'];
+
+/* ==================== 3D 模型加载与渲染 ==================== */
+function parseMK3D(buf){
+  const u8 = new Uint8Array(buf);
+  if(u8.length < 16) throw new Error('3D 数据为空');
+  const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]);
+  if(magic !== 'MK3D') throw new Error('未知 3D 格式: ' + magic);
+  const dv = new DataView(buf);
+  const hdrLen = dv.getUint32(4, true);
+  const header = JSON.parse(new TextDecoder('utf-8').decode(new Uint8Array(buf, 8, hdrLen)));
+  let off = 8 + hdrLen;
+  const vc = header.vert_count || 0, tc = header.tri_count || 0, ec = header.edge_seg_count || 0;
+  const pos = new Float32Array(buf, off, vc * 3); off += vc * 12;
+  const norm = new Float32Array(buf, off, vc * 3); off += vc * 12;
+  const tris = new Uint32Array(buf, off, tc * 3); off += tc * 12;
+  const edgePos = new Float32Array(buf, off, ec * 6);
+  return { header, pos, norm, tris, edgePos };
+}
+
+async function loadMech3D(force){
+  const ld = $('v3dLoading'), lt = $('v3dLoadTxt');
+  if(ld) ld.hidden = false;
+  if(lt) lt.textContent = force ? '正在从 Mechanical 重新提取高清 3D 几何…' : '正在加载 Mechanical 3D 模型…';
+  try{
+    const resp = await fetch('/api/mech/mesh3d' + (force ? '?force=1' : ''));
+    if(!resp.ok){
+      let msg = '提取 3D 失败（请确认 Mechanical 已打开并连接）';
+      try{ const j = await resp.json(); if(j.error) msg = j.error; }catch(e){}
+      $('v3dHud').textContent = '⚠ ' + msg;
+      if(ld) ld.hidden = true;
+      return false;
+    }
+    MESH_DATA = parseMK3D(await resp.arrayBuffer());
+    if(!GL_VIEW) GL_VIEW = new ContactsGLViewer($('c3dGL'));
+    GL_VIEW.setMesh(MESH_DATA);
+    const h = MESH_DATA.header;
+    $('v3dHud').textContent = `3D 就绪：${h.body_count} 个体 · ${(h.tri_count/1000).toFixed(1)}k 面片 · ${(h.edge_seg_count/1000).toFixed(1)}k 特征边（单击零件查关联接触 · 左键旋转 · 右键平移 · 滚轮缩放）`;
+    if(ld) ld.hidden = true;
+    render3D();
+    return true;
+  }catch(e){
+    $('v3dHud').textContent = '3D 加载异常：' + e;
+    if(ld) ld.hidden = true;
+    return false;
+  }
+}
+
+function _bbCenter(bb){
+  return (bb && bb.length === 6) ? [(bb[0]+bb[3])*0.5, (bb[1]+bb[4])*0.5, (bb[2]+bb[5])*0.5] : null;
+}
+function _unionBbs(b1, b2){
+  if(b1 && !b2) return b1.slice();
+  if(b2 && !b1) return b2.slice();
+  if(!b1 && !b2) return null;
+  return [Math.min(b1[0],b2[0]), Math.min(b1[1],b2[1]), Math.min(b1[2],b2[2]), Math.max(b1[3],b2[3]), Math.max(b1[4],b2[4]), Math.max(b1[5],b2[5])];
+}
+function focusCameraOnBbox(bb){
+  if(!bb || !MESH_DATA) return;
+  const ob = MESH_DATA.header.overall_bbox;
+  const fullSpan = Math.max(ob.max[0]-ob.min[0], ob.max[1]-ob.min[1], ob.max[2]-ob.min[2], 1.0);
+  const subSpan = Math.max(bb[3]-bb[0], bb[4]-bb[1], bb[5]-bb[2], fullSpan * 0.08);
+  CAM.target = _bbCenter(bb); CAM.panX = 0; CAM.panY = 0;
+  CAM.zoom = Math.max(1.2, Math.min(12.0, fullSpan / Math.max(subSpan * 1.9, 1.0)));
+}
+function resetCamera(){ CAM.target = null; CAM.panX = 0; CAM.panY = 0; CAM.zoom = 1.0; CAM.yaw = -0.62; CAM.pitch = 0.38; render3D(); }
+function setViewMode(m){
+  CAM.mode = m;
+  document.querySelectorAll('[data-vmode]').forEach(b => b.classList.toggle('active-mode', b.getAttribute('data-vmode') === m));
+  render3D();
+}
+function setPreset(p){
+  CAM.panX = 0; CAM.panY = 0;
+  if(p==='iso'){CAM.yaw=-0.62;CAM.pitch=0.38;} else if(p==='front'){CAM.yaw=0;CAM.pitch=0.05;}
+  else if(p==='side'){CAM.yaw=Math.PI/2;CAM.pitch=0.05;} else if(p==='top'){CAM.yaw=0;CAM.pitch=1.48;}
+  else if(p==='bottom'){CAM.yaw=-0.45;CAM.pitch=-1.15;}
+  render3D();
+}
+
+function contactMatchesBody(c, bodyName){
+  if(!bodyName) return true;
+  if(!c) return false;
+  const cbs = c.contact_bodies || [];
+  const tbs = c.target_bodies || [];
+  if(cbs.includes(bodyName) || tbs.includes(bodyName)) return true;
+  if(!cbs.length && c.contact_body_str && c.contact_body_str.split(/,\s*/).includes(bodyName)) return true;
+  if(!tbs.length && c.target_body_str && c.target_body_str.split(/,\s*/).includes(bodyName)) return true;
+  return false;
+}
+
+function getBodyRelatedStats(bodyName){
+  const allC = ((CONN_DATA && CONN_DATA.contacts) || []).filter(c => contactMatchesBody(c, bodyName));
+  const activeC = allC.filter(c => !c.suppressed);
+  const suppressedC = allC.filter(c => c.suppressed);
+  const falseC = activeC.filter(c => (c.issues || []).some(k => FALSE_KEYS.includes(k)));
+  const suggestDelC = activeC.filter(c => (c.issues || []).some(k => DELETE_SUGGEST_KEYS.includes(k)));
+  const shellGaps = ((CONN_DATA && CONN_DATA.shell_edge_gaps) || []).filter(it => it.shell_name === bodyName || it.neighbor_body === bodyName);
+  const solidMissing = ((CONN_DATA && CONN_DATA.missing_contacts) || []).filter(it => it.body_a === bodyName || it.body_b === bodyName);
+  const isolatedItem = ((CONN_DATA && CONN_DATA.isolated) || []).find(x => x.name === bodyName) || null;
+  const neighbors = new Map();
+  for(const c of activeC){
+    const others = new Set();
+    (c.contact_bodies || []).forEach(n => { if(n && n !== bodyName) others.add(n); });
+    (c.target_bodies || []).forEach(n => { if(n && n !== bodyName) others.add(n); });
+    const hasBad = (c.issues || []).some(k => DELETE_SUGGEST_KEYS.includes(k));
+    for(const nb of others){
+      let rec = neighbors.get(nb);
+      if(!rec){ rec = {name: nb, count: 0, bad: 0, oids: []}; neighbors.set(nb, rec); }
+      rec.count += 1;
+      if(hasBad) rec.bad += 1;
+      rec.oids.push(c.oid);
+    }
+  }
+  const missingNeighbors = new Set();
+  for(const sg of shellGaps){
+    const other = (sg.shell_name === bodyName) ? sg.neighbor_body : sg.shell_name;
+    if(other && other !== bodyName) missingNeighbors.add(other);
+  }
+  for(const mc of solidMissing){
+    const other = (mc.body_a === bodyName) ? mc.body_b : mc.body_a;
+    if(other && other !== bodyName) missingNeighbors.add(other);
+  }
+  return {
+    allContacts: allC, activeContacts: activeC, suppressedContacts: suppressedC,
+    falseContacts: falseC, suggestDelContacts: suggestDelC,
+    shellGaps, solidMissing, isolatedItem, neighbors, missingNeighbors,
+  };
+}
+
+function _build3DClassifyFn(){
+  const isolateOnly = !!($('chkIsolatePair') && $('chkIsolatePair').checked);
+  const redSet = new Set(), blueSet = new Set(), orgSet = new Set(), cyanSet = new Set();
+  if(SELECTED){
+    if(SELECTED.kind === 'body'){
+      const bn = SELECTED.item.name;
+      orgSet.add(bn);
+      if(CONN_DATA){
+        const st = getBodyRelatedStats(bn);
+        for(const nb of st.neighbors.keys()) blueSet.add(nb);
+        for(const mnb of st.missingNeighbors){
+          if(!blueSet.has(mnb)) cyanSet.add(mnb);
+        }
+      }
+    }else if(SELECTED.kind === 'contact'){
+      (SELECTED.item.contact_bodies || []).forEach(n => redSet.add(n));
+      (SELECTED.item.target_bodies || []).forEach(n => blueSet.add(n));
+    }else if(SELECTED.kind === 'shell_edge'){
+      orgSet.add(SELECTED.item.shell_name);
+      if(SELECTED.item.neighbor_body) cyanSet.add(SELECTED.item.neighbor_body);
+    }else if(SELECTED.kind === 'missing_solid'){
+      orgSet.add(SELECTED.item.body_a);
+      cyanSet.add(SELECTED.item.body_b);
+    }else if(SELECTED.kind === 'isolated'){
+      orgSet.add(SELECTED.item.name);
+      if(SELECTED.item.nearest_body) cyanSet.add(SELECTED.item.nearest_body);
+    }
+  }
+  const hasSel = (redSet.size + blueSet.size + orgSet.size + cyanSet.size) > 0;
+  return b => {
+    const hover = (HOVER_BODY && b.name === HOVER_BODY);
+    if(redSet.has(b.name) && blueSet.has(b.name)) return {visible:true, hl:true, hover, color:[0.92,0.38,0.08], edgeColor:[0.48,0.16,0.02]};
+    if(redSet.has(b.name))  return {visible:true, hl:true, hover, color:[0.90,0.20,0.22], edgeColor:[0.50,0.05,0.07]};
+    if(blueSet.has(b.name)) return {visible:true, hl:true, hover, color:[0.08,0.46,0.94], edgeColor:[0.02,0.20,0.52]};
+    if(orgSet.has(b.name))  return {visible:true, hl:true, hover, color:[0.96,0.56,0.06], edgeColor:[0.54,0.25,0.01]};
+    if(cyanSet.has(b.name)) return {visible:true, hl:true, hover, color:[0.06,0.64,0.58], edgeColor:[0.02,0.34,0.32]};
+    if(hasSel && isolateOnly) return {visible:false, hl:false, hover:false};
+    return {visible:true, hl:false, hover};
+  };
+}
+
+function isBodyVisible3D(b){
+  const fn = _build3DClassifyFn();
+  const st = fn(b);
+  return !!(st && st.visible);
+}
+
+function onIsolateToggle(){
+  renderBodyFilterBanner();
+  render3D();
+}
+
+function render3D(){
+  if(!GL_VIEW || !MESH_DATA) return;
+  const classifyFn = _build3DClassifyFn();
+  const mats = GL_VIEW.render(CAM, classifyFn);
+  drawOverlay2D(mats);
+}
+
+function drawWireBox2D(ctx, project, bb, strokeCol, dash){
+  if(!bb || bb.length !== 6) return;
+  const [x0,y0,z0,x1,y1,z1] = bb;
+  const pts = [project(x0,y0,z0),project(x1,y0,z0),project(x1,y1,z0),project(x0,y1,z0),
+               project(x0,y0,z1),project(x1,y0,z1),project(x1,y1,z1),project(x0,y1,z1)];
+  const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  ctx.save(); ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.6;
+  if(dash) ctx.setLineDash(dash);
+  ctx.beginPath();
+  for(const [a,b] of edges){ ctx.moveTo(pts[a][0], pts[a][1]); ctx.lineTo(pts[b][0], pts[b][1]); }
+  ctx.stroke(); ctx.restore();
+}
+function drawPillLabel(ctx, x, y, text, bg, border, fg){
+  ctx.save();
+  ctx.font = 'bold 12px "Segoe UI","Microsoft YaHei",sans-serif';
+  const tw = ctx.measureText(text).width, w = tw + 16, h = 22;
+  ctx.fillStyle = bg; ctx.strokeStyle = border; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x - w*0.5, y - h*0.5, w, h, 5) : ctx.rect(x - w*0.5, y - h*0.5, w, h);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = fg || '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
+
+function drawOverlay2D(mats){
+  const cv = $('c3d2d');
+  if(!cv || !mats) return;
+  const rect = cv.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.round(rect.width * dpr), H = Math.round(rect.height * dpr);
+  if(cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  ctx.save(); ctx.scale(dpr, dpr);
+  const proj = (x, y, z) => { const p = mats.project(x, y, z); return [p[0]/dpr, p[1]/dpr, p[2]]; };
+  HOTSPOT_HITS = [];
+
+  if(SELECTED && SELECTED.kind === 'body'){
+    const it = SELECTED.item;
+    if(it.bbox) drawWireBox2D(ctx, proj, it.bbox, 'rgba(245,158,11,0.92)', [5,3]);
+    const c = _bbCenter(it.bbox);
+    if(c){
+      const p = proj(c[0], c[1], c[2]);
+      let badgeTxt = `${it.name}`;
+      if(CONN_DATA){
+        const st = getBodyRelatedStats(it.name);
+        const missN = st.shellGaps.length + st.solidMissing.length;
+        badgeTxt = `${it.name} · ${st.allContacts.length}条接触` + (missN ? ` · ${missN}处漏连` : '');
+      }
+      drawPillLabel(ctx, p[0], p[1] - 18, badgeTxt, 'rgba(120,53,15,0.92)', '#f59e0b', '#fef3c7');
+    }
+  }else if(SELECTED && SELECTED.kind === 'shell_edge'){
+    // ★ 核心视觉：用高亮霓虹红粗线把漏连的中面波纹板外边界边直接画在 3D 模型上！
+    const it = SELECTED.item;
+    if(it.edge_bb) drawWireBox2D(ctx, proj, it.edge_bb, 'rgba(255,46,99,0.75)', [4,3]);
+    const segs = it.edge_segs || [];
+    if(segs.length){
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255, 46, 99, 0.38)'; ctx.lineWidth = 8.0;
+      ctx.beginPath();
+      for(const s of segs){ const p0 = proj(s[0],s[1],s[2]), p1 = proj(s[3],s[4],s[5]); ctx.moveTo(p0[0],p0[1]); ctx.lineTo(p1[0],p1[1]); }
+      ctx.stroke();
+      ctx.strokeStyle = '#ff2e63'; ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      for(const s of segs){ const p0 = proj(s[0],s[1],s[2]), p1 = proj(s[3],s[4],s[5]); ctx.moveTo(p0[0],p0[1]); ctx.lineTo(p1[0],p1[1]); }
+      ctx.stroke();
+      ctx.restore();
+    }
+    const ec = _bbCenter(it.edge_bb);
+    if(ec){
+      const p = proj(ec[0], ec[1], ec[2]);
+      drawPillLabel(ctx, p[0], p[1] - 20,
+        `${it.shell_name} · ${it.side} 漏连 ${it.neighbor_body}（距 ${it.min_gap_mm} mm）`,
+        'rgba(78,12,32,0.94)', '#ff4d7d', '#ffd6e2');
+    }
+  }else if(SELECTED && SELECTED.kind === 'missing_solid'){
+    const it = SELECTED.item;
+    if(it.bb_a) drawWireBox2D(ctx, proj, it.bb_a, 'rgba(255,159,28,0.92)', [4,3]);
+    if(it.bb_b) drawWireBox2D(ctx, proj, it.bb_b, 'rgba(45,212,191,0.92)', [4,3]);
+    const c = _bbCenter(_unionBbs(it.bb_a, it.bb_b));
+    if(c){
+      const p = proj(c[0], c[1], c[2]);
+      drawPillLabel(ctx, p[0], p[1] - 18,
+        `漏接触：${it.body_a} ↔ ${it.body_b}（面距 ${it.gap_mm} mm）`,
+        'rgba(66,34,8,0.94)', '#ffaa33', '#ffe8b8');
+    }
+  }else if(SELECTED && SELECTED.kind === 'contact'){
+    const it = SELECTED.item;
+    if(it.src_bb) drawWireBox2D(ctx, proj, it.src_bb, 'rgba(255,95,95,0.92)', [4,3]);
+    if(it.tgt_bb) drawWireBox2D(ctx, proj, it.tgt_bb, 'rgba(72,168,255,0.92)', [4,3]);
+    const c1 = _bbCenter(it.src_bb), c2 = _bbCenter(it.tgt_bb);
+    if(c1 && c2){
+      const p1 = proj(c1[0],c1[1],c1[2]), p2 = proj(c2[0],c2[1],c2[2]);
+      ctx.save(); ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2.2; ctx.setLineDash([6,4]);
+      ctx.beginPath(); ctx.moveTo(p1[0],p1[1]); ctx.lineTo(p2[0],p2[1]); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff5252'; ctx.beginPath(); ctx.arc(p1[0],p1[1],5.5,0,Math.PI*2); ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.4; ctx.stroke();
+      ctx.fillStyle = '#409eff'; ctx.beginPath(); ctx.arc(p2[0],p2[1],5.5,0,Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      const isBad = it.gap_mm != null && it.gap_mm > ((CONN_DATA && CONN_DATA.summary && CONN_DATA.summary.gap_tol_mm) || 3);
+      drawPillLabel(ctx, (p1[0]+p2[0])*0.5, (p1[1]+p2[1])*0.5 - 16,
+        `${it.name} · 面间距 ${it.gap_mm != null ? it.gap_mm + ' mm' : '—'}`,
+        isBad ? 'rgba(65,40,8,0.92)' : 'rgba(13,26,42,0.90)',
+        isBad ? '#ffbe44' : '#58a6ff', isBad ? '#ffe599' : '#e6f2ff');
+    }
+  }else if(SELECTED && SELECTED.kind === 'isolated'){
+    const it = SELECTED.item;
+    if(it.body_bb) drawWireBox2D(ctx, proj, it.body_bb, 'rgba(255,165,30,0.95)', [5,3]);
+    const c1 = _bbCenter(it.body_bb), c2 = _bbCenter(it.nearest_bb);
+    if(c1 && c2){
+      const p1 = proj(c1[0],c1[1],c1[2]), p2 = proj(c2[0],c2[1],c2[2]);
+      ctx.save(); ctx.strokeStyle = '#ffaa33'; ctx.lineWidth = 2.2; ctx.setLineDash([5,4]);
+      ctx.beginPath(); ctx.moveTo(p1[0],p1[1]); ctx.lineTo(p2[0],p2[1]); ctx.stroke(); ctx.restore();
+      drawPillLabel(ctx, (p1[0]+p2[0])*0.5, (p1[1]+p2[1])*0.5 - 16,
+        `孤立体距主体 ${it.nearest_gap_mm != null ? it.nearest_gap_mm + ' mm' : '—'}`,
+        'rgba(66,24,18,0.92)', '#ff7b72', '#ffd6d6');
+    }
+  }else if(CONN_DATA && $('chkHotspots') && $('chkHotspots').checked){
+    // 全览模式：画出漏接触（洋红）和隔空误接触（琥珀）热点图钉，支持点击直达
+    const pins = [];
+    (CONN_DATA.shell_edge_gaps || []).slice(0, 20).forEach((sg, idx) => {
+      const c = _bbCenter(sg.edge_bb);
+      if(c) pins.push({c, col:'#ff2e63', ring:'#ffd6e2', kind:'shell_edge', item:sg, idx});
+    });
+    (CONN_DATA.missing_contacts || []).slice(0, 12).forEach((mc, idx) => {
+      const c = _bbCenter(_unionBbs(mc.bb_a, mc.bb_b));
+      if(c) pins.push({c, col:'#ff6b35', ring:'#ffe0c8', kind:'missing_solid', item:mc, idx});
+    });
+    const seenP = new Set();
+    for(const it of (CONN_DATA.contacts || [])){
+      if(it.suppressed) continue;
+      const iss = it.issues || [];
+      if(!(iss.includes('broken') || iss.includes('large_gap') || iss.includes('self_contact'))) continue;
+      const pk = [it.contact_body_str, it.target_body_str].sort().join('|');
+      if(seenP.has(pk)) continue;
+      seenP.add(pk);
+      const c = _bbCenter(_unionBbs(it.src_bb, it.tgt_bb));
+      if(c) pins.push({c, col: '#ffaa22', ring: '#fff3c4', kind: 'contact', item: it});
+      if(pins.length >= 48) break;
+    }
+    for(const p of pins){
+      const sp = proj(p.c[0], p.c[1], p.c[2]);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(sp[0], sp[1], 7.5, 0, Math.PI*2); ctx.fillStyle = p.col + '44'; ctx.fill();
+      ctx.beginPath(); ctx.arc(sp[0], sp[1], 4.2, 0, Math.PI*2); ctx.fillStyle = p.col; ctx.fill();
+      ctx.strokeStyle = p.ring; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.restore();
+      HOTSPOT_HITS.push({x: sp[0], y: sp[1], r: 10, kind: p.kind, item: p.item, idx: p.idx});
+    }
+  }
+
+  // 右下角 XYZ Triad
+  const ox = rect.width - 36, oy = rect.height - 44, len = 22;
+  const axes = [
+    {v:[mats.rx0,-mats.ry0], col:'#ff6b6b', lbl:'X'},
+    {v:[mats.rx1,-mats.ry1], col:'#5ee68a', lbl:'Y'},
+    {v:[mats.rx2,-mats.ry2], col:'#59a8ff', lbl:'Z'},
+  ];
+  ctx.lineWidth = 2; ctx.font = 'bold 10px Consolas,monospace';
+  for(const a of axes){
+    const ex = ox + a.v[0]*len, ey = oy + a.v[1]*len;
+    ctx.strokeStyle = a.col; ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(ex,ey); ctx.stroke();
+    ctx.fillStyle = a.col; ctx.fillText(a.lbl, ex + a.v[0]*6 - 3, ey + a.v[1]*6 + 3);
+  }
+  ctx.restore();
+}
+
+(function bind3DEvents(){
+  const cv = $('c3dGL');
+  if(!cv) return;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('mousedown', e => {
+    CAM.drag = true; CAM.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+    CAM.lx = e.clientX; CAM.ly = e.clientY; CAM.downX = e.clientX; CAM.downY = e.clientY;
+  });
+  window.addEventListener('mousemove', e => {
+    if(!CAM.drag) return;
+    const dx = e.clientX - CAM.lx, dy = e.clientY - CAM.ly;
+    CAM.lx = e.clientX; CAM.ly = e.clientY;
+    if(CAM.dragMode === 'pan'){
+      const h = Math.max(cv.clientHeight, 100);
+      CAM.panX += (dx / h) * 2.0; CAM.panY -= (dy / h) * 2.0;
+    }else{
+      CAM.yaw += dx * 0.009; CAM.pitch = Math.max(-1.54, Math.min(1.54, CAM.pitch + dy * 0.009));
+    }
+    render3D();
+  });
+  cv.addEventListener('mousemove', e => {
+    if(CAM.drag || !GL_VIEW || !MESH_DATA) return;
+    const rect = cv.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    // 先检查是否悬停在热点图钉上
+    for(const h of HOTSPOT_HITS){
+      if(Math.hypot(mx - h.x, my - h.y) <= h.r){
+        cv.style.cursor = 'pointer';
+        return;
+      }
+    }
+    if(!_HOVER_PICK_OK) return;
+    const now = performance.now();
+    if(now - _LAST_HOVER_TS < 75) return;
+    _LAST_HOVER_TS = now;
+    const t0 = performance.now();
+    const hit = GL_VIEW.pickBody(CAM, mx, my, isBodyVisible3D, 0);
+    if(performance.now() - t0 > 22) _HOVER_PICK_OK = false;
+    const nm = hit ? hit.name : null;
+    cv.style.cursor = hit ? 'pointer' : 'grab';
+    const tip = $('v3dHoverTip');
+    if(tip){
+      if(hit){
+        let extra = '';
+        if(CONN_DATA){
+          const st = getBodyRelatedStats(hit.name);
+          extra = `（${st.allContacts.length} 条接触` + ((st.shellGaps.length + st.solidMissing.length) ? ` / ${st.shellGaps.length + st.solidMissing.length} 漏连` : '') + ' · 单击筛选）';
+        }else{
+          extra = '（单击查关联接触）';
+        }
+        tip.textContent = hit.name + extra;
+        tip.hidden = false;
+      }else{
+        tip.hidden = true;
+      }
+    }
+    if(nm !== HOVER_BODY){
+      HOVER_BODY = nm;
+      render3D();
+    }
+  });
+  cv.addEventListener('mouseleave', () => {
+    const tip = $('v3dHoverTip');
+    if(tip) tip.hidden = true;
+    if(HOVER_BODY !== null){
+      HOVER_BODY = null;
+      render3D();
+    }
+  });
+  window.addEventListener('mouseup', e => {
+    if(!CAM.drag) return;
+    const moved = Math.hypot(e.clientX - CAM.downX, e.clientY - CAM.downY);
+    CAM.drag = false;
+    if(moved < 5 && e.button === 0){
+      const rect = cv.getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      if(mx < 0 || my < 0 || mx > rect.width || my > rect.height) return;
+      if(HOTSPOT_HITS.length){
+        let best = null, bestD = 999;
+        for(const h of HOTSPOT_HITS){
+          const d = Math.hypot(mx - h.x, my - h.y);
+          if(d <= h.r && d < bestD){ best = h; bestD = d; }
+        }
+        if(best){
+          if(best.kind === 'shell_edge'){ switchMainTab('missing'); selectShellGap(best.idx); }
+          else if(best.kind === 'missing_solid'){ switchMainTab('missing'); selectSolidMissing(best.idx); }
+          else if(best.kind === 'contact'){ switchMainTab('false'); selectContact(best.item.oid, true); }
+          return;
+        }
+      }
+      if(GL_VIEW && MESH_DATA){
+        const hitBody = GL_VIEW.pickBody(CAM, mx, my, isBodyVisible3D, 2);
+        if(hitBody){
+          pickBodyFilter(hitBody, {focusCamera: false});
+        }
+      }
+    }
+  });
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    CAM.zoom = Math.max(0.25, Math.min(25.0, CAM.zoom * (e.deltaY < 0 ? 1.14 : (1/1.14))));
+    render3D();
+  }, {passive: false});
+  window.addEventListener('resize', () => render3D());
+})();
+
+/* ==================== 异步任务轮询 + 进度 + 中断 ==================== */
+function setJobBanner(on, text){
+  JOB_BUSY = on;
+  const b = $('jobBanner'), t = $('jobTxt');
+  if(b) b.hidden = !on;
+  if(t && text) t.textContent = text;
+  ['btnScanConn','btnTopScan','btnReload3d'].forEach(id => {
+    const el = $(id); if(el) el.disabled = on;
+  });
+  if(on){
+    ['btnDelSuggest','btnMergeSplit','btnGroupDel','btnDelDup','btnSuppLargeGap','btnDelBrk','btnRenameDef'].forEach(id => {
+      const el = $(id); if(el) el.disabled = true;
+    });
+    if(_PROG_TIMER) clearInterval(_PROG_TIMER);
+    _PROG_TIMER = setInterval(async () => {
+      if(!JOB_BUSY) return;
+      try{
+        const p = await api('/api/progress');
+        if(p && p.step && t){
+          const pct = (p.total && p.done != null) ? ` (${Math.round(100*p.done/p.total)}%)` : '';
+          t.textContent = `${p.step}${pct}`;
+        }
+      }catch(e){}
+    }, 900);
+  }else if(_PROG_TIMER){ clearInterval(_PROG_TIMER); _PROG_TIMER = null; }
+}
+
+async function runOpAsync(op, payload, label){
+  setJobBanner(true, label || '正在提交任务到 Mechanical…');
+  try{
+    const start = await api('/api/op', {method:'POST', body: JSON.stringify({op, payload: payload||{}, async: true})});
+    if(!start || !start.ok || !start.job_id) return start || {ok:false, error:'任务提交失败'};
+    const jid = start.job_id;
+    while(JOB_BUSY){
+      await new Promise(res => setTimeout(res, 900));
+      if(!JOB_BUSY) return {ok:false, cancelled:true, error:'已手动解除等待'};
+      let j = null;
+      try{ j = await api('/api/job?id=' + encodeURIComponent(jid)); }catch(e){ j = null; }
+      if(!j || !j.ok) continue;
+      if(j.status === 'running') continue;
+      return j.result || {ok: j.status === 'done', error: j.error || ''};
+    }
+    return {ok:false, cancelled:true, error:'已手动取消'};
+  }finally{
+    setJobBanner(false);
+  }
+}
+async function cancelJob(){
+  toast('已发送停止信号，正在解除等待…');
+  try{ await api('/api/cancel', {method:'POST', body:'{}'}); }catch(e){}
+  setJobBanner(false);
+  if(CONN_DATA) renderAll();
+}
+async function resetBridgeLock(){
+  setJobBanner(false);
+  try{
+    const r = await api('/api/bridge/reset', {method:'POST', body:'{}'});
+    toast('已解除前端等待与桥接锁' + (r && r.message ? '：' + r.message : ''));
+  }catch(e){}
+  if(CONN_DATA) renderAll();
+}
+
+/* ==================== 扫描与渲染 ==================== */
+async function checkPing(){
+  try{
+    const r = await api('/api/ping');
+    if(r && r.version) $('verTag').textContent = 'v' + r.version;
+    const on = !!(r && r.bridge);
+    $('mechDot').className = 'dot ' + (on ? 'on' : 'err');
+    $('mechTxt').textContent = on ? 'Mechanical 已直连' : 'Mechanical 未连接';
+    return on;
+  }catch(e){
+    $('mechDot').className = 'dot err'; $('mechTxt').textContent = '服务未响应';
+    return false;
+  }
+}
+
+async function analyzeContacts(){
+  const payload = {
+    gap_tol_mm: parseFloat($('gapTolInp').value || '3.0') || 3.0,
+    missing_tol_mm: parseFloat($('missTolInp').value || '3.0') || 3.0,
+    shell_edge_tol_mm: parseFloat($('shellTolInp').value || '8.0') || 8.0,
+    max_rows: 1000,
+  };
+  const r = await runOpAsync('analyze_contacts', payload, '正在全面体检接触关系（中面壳体逐边 + 实体漏接触 + 误接触）…');
+  if(!r || !r.ok){
+    toast('扫描接触失败：' + ((r && r.error) || '请确认 Mechanical 已打开并连接'));
+    $('shellGapsBox').innerHTML = `<div class="muted" style="padding:14px;text-align:center;color:#ff9d9d">扫描失败：${esc((r && r.error) || 'Mechanical 未连接')}</div>`;
+    if(CONN_DATA) renderAll();
+    return;
+  }
+  CONN_DATA = r;
+  // 清理已不存在的勾选 ID
+  const validOids = new Set((r.contacts || []).map(x => x.oid));
+  CHECKED_OIDS = new Set([...CHECKED_OIDS].filter(id => validOids.has(id)));
+  CHECKED_MISSING.shell.clear();
+  CHECKED_MISSING.solid.clear();
+  LAST_MISS_IDX.shell = null;
+  LAST_MISS_IDX.solid = null;
+  if(SELECTED && SELECTED.kind === 'contact'){
+    const f = (r.contacts || []).find(x => x.oid === SELECTED.item.oid);
+    SELECTED = f ? {kind:'contact', item:f} : (BODY_FILTER ? {kind:'body', item:BODY_FILTER} : null);
+  }else if(SELECTED && SELECTED.kind === 'body'){
+    SELECTED = BODY_FILTER ? {kind:'body', item:BODY_FILTER} : null;
+  }else if(SELECTED){
+    SELECTED = BODY_FILTER ? {kind:'body', item:BODY_FILTER} : null;
+  }
+  renderBodyFilterBanner();
+  renderAll();
+  renderInspector();
+  render3D();
+  const s = r.summary || {};
+  toast(`体检完成（${s.elapsed_s||0}s）：壳边漏连 ${s.shell_edge_gaps_total||0} · 实体漏连 ${s.solid_missing_total||0} · 隔空误连 ${s.large_gap_contacts||0} · 重复 ${s.duplicate_contacts||0}`, 4500);
+}
+
+async function scanAll(force3d){
+  const ok = await checkPing();
+  if(!ok){
+    $('v3dLoading').hidden = true;
+    $('v3dHud').textContent = 'Mechanical 未连接，请先打开 Mechanical 并连接 MeshKit';
+    $('shellGapsBox').innerHTML = '<div class="muted" style="padding:14px;text-align:center">Mechanical 未连接：打开 Mechanical 后点击右上角「🔍 全面扫描接触」。</div>';
+    return;
+  }
+  await analyzeContacts();
+  if(!MESH_DATA || force3d) await loadMech3D(!!force3d);
+}
+
+function switchMainTab(k){
+  MAIN_TAB = k;
+  document.querySelectorAll('.main-tabs .mtab').forEach(b => b.classList.toggle('active', b.getAttribute('data-mtab') === k));
+  ['missing','false','all'].forEach(t => { const el = $('pane_' + t); if(el) el.classList.toggle('active', t === k); });
+}
+
+function renderBodyFilterBanner(){
+  const bar = $('bodyFilterBar');
+  if(!bar) return;
+  if(!BODY_FILTER){
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const bf = BODY_FILTER;
+  const st = CONN_DATA ? getBodyRelatedStats(bf.name) : null;
+  const allN = st ? st.allContacts.length : '—';
+  const actN = st ? st.activeContacts.length : '—';
+  const badN = st ? st.falseContacts.length : 0;
+  const missN = st ? (st.shellGaps.length + st.solidMissing.length) : 0;
+  const nbN = st ? st.neighbors.size : 0;
+  const isoChecked = !!($('chkIsolatePair') && $('chkIsolatePair').checked);
+  const inSingleContact = !!(SELECTED && SELECTED.kind !== 'body');
+  bar.hidden = false;
+  bar.innerHTML =
+    `<span style="font-weight:700;color:#b45309">3D 点选筛选：</span>` +
+    `<span class="bf-name">${esc(bf.name)}</span>` +
+    (bf.is_shell ? `<span class="tag info">中面壳体</span>` : `<span class="tag muted">实体</span>`) +
+    `<span class="bf-stat">` +
+      `<span class="bf-pill ok" title="包含有效与已抑制接触">关联接触 ${allN} 条（有效 ${actN} · ${nbN} 个邻件）</span>` +
+      (badN ? `<span class="bf-pill err">问题/误连 ${badN}</span>` : '') +
+      (missN ? `<span class="bf-pill err">漏连 ${missN}</span>` : '') +
+    `</span>` +
+    `<span class="spacer"></span>` +
+    (inSingleContact ? `<button class="btn xs" onclick="returnToBodyOverview()" title="3D 视口恢复显示该零件与全部关联邻件">← 返回该件全景</button>` : '') +
+    `<button class="btn xs ${isoChecked?'active-mode':''}" onclick="toggleIsolateFromBanner()" title="隐藏无关零件，仅显示该零件及关联邻件">${isoChecked ? '👁 显示全部零件' : '👁 仅看相关件'}</button>` +
+    `<button class="btn xs" data-bname="${esc(bf.name)}" data-boid="${bf.oid||''}" onclick="syncFocusMechanical({body_oid:this.dataset.boid?Number(this.dataset.boid):null, body_name:this.dataset.bname}, true)" title="在 ANSYS Mechanical 中高亮选中该零件">🎯 Mech 选中</button>` +
+    `<button class="btn danger xs" onclick="clearBodyFilter()" title="取消按零件筛选，恢复显示全部接触">✖ 清除筛选</button>`;
+}
+
+function toggleIsolateFromBanner(){
+  const chk = $('chkIsolatePair');
+  if(chk){ chk.checked = !chk.checked; }
+  onIsolateToggle();
+}
+
+function pickBodyFilter(bodyObj, opts){
+  if(!bodyObj || !bodyObj.name) return;
+  opts = opts || {};
+  BODY_FILTER = {
+    name: bodyObj.name,
+    oid: bodyObj.oid || null,
+    is_shell: !!bodyObj.is_shell,
+    bbox: bodyObj.bbox || null,
+  };
+  SELECTED = {kind: 'body', item: BODY_FILTER};
+  // 切换零件时重置接触组下拉，确保跨组（如 Contacts + MeshKit_补建接触）的全部接触都能显示
+  const gsel = $('groupFilterSel');
+  if(gsel && gsel.value) gsel.value = '';
+  const st = CONN_DATA ? getBodyRelatedStats(bodyObj.name) : null;
+  if(!opts.keepTab){
+    if(st && st.allContacts.length > 0) switchMainTab('all');
+    else if(st && (st.shellGaps.length + st.solidMissing.length > 0 || st.isolatedItem)) switchMainTab('missing');
+    else switchMainTab('all');
+  }
+  renderBodyFilterBanner();
+  renderAll();
+  renderInspector();
+  if(opts.focusCamera && $('chkAutoFocus') && $('chkAutoFocus').checked && bodyObj.bbox){
+    focusCameraOnBbox(bodyObj.bbox);
+  }
+  render3D();
+  if($('chkSyncMech') && $('chkSyncMech').checked){
+    syncFocusMechanical({body_oid: bodyObj.oid || null, body_name: bodyObj.name}, false);
+  }
+  if(st){
+    const missN = st.shellGaps.length + st.solidMissing.length;
+    toast(`已选中零件「${bodyObj.name}」：共 ${st.allContacts.length} 条关联接触（有效 ${st.activeContacts.length} · 漏连 ${missN}）`, 3600);
+  }else{
+    toast(`已选中零件「${bodyObj.name}」（扫描接触后即可显示其全部关联接触）`, 3200);
+  }
+}
+
+function selectBodyByName(name, focusCamera){
+  if(!name) return;
+  let b = null;
+  if(MESH_DATA && MESH_DATA.header && MESH_DATA.header.bodies){
+    b = MESH_DATA.header.bodies.find(x => x.name === name) || null;
+  }
+  if(!b) b = {name, oid: null, is_shell: false, bbox: null};
+  pickBodyFilter(b, {focusCamera: focusCamera !== false});
+}
+
+function returnToBodyOverview(){
+  if(!BODY_FILTER) return;
+  SELECTED = {kind: 'body', item: BODY_FILTER};
+  renderBodyFilterBanner();
+  renderFalseTable();
+  renderAllTable();
+  renderInspector();
+  if($('chkAutoFocus') && $('chkAutoFocus').checked && BODY_FILTER.bbox){
+    focusCameraOnBbox(BODY_FILTER.bbox);
+  }
+  render3D();
+}
+
+function clearBodyFilter(){
+  BODY_FILTER = null;
+  if(SELECTED && SELECTED.kind === 'body') SELECTED = null;
+  if($('chkIsolatePair') && !SELECTED) $('chkIsolatePair').checked = false;
+  renderBodyFilterBanner();
+  renderAll();
+  renderInspector();
+  render3D();
+  toast('已清除零件筛选，恢复显示全部接触');
+}
+
+function renderAll(){
+  if(!CONN_DATA) return;
+  const s = CONN_DATA.summary || {};
+  renderBodyFilterBanner();
+  if(BODY_FILTER){
+    const st = getBodyRelatedStats(BODY_FILTER.name);
+    $('cntMissing').textContent = st.shellGaps.length + st.solidMissing.length;
+    $('cntFalse').textContent = st.falseContacts.length;
+    $('cntAll').textContent = st.allContacts.length;
+  }else{
+    $('cntMissing').textContent = s.missing_contacts_total || 0;
+    $('cntFalse').textContent = s.false_contacts_total || 0;
+    $('cntAll').textContent = s.active_contacts || 0;
+  }
+
+  $('kpiGrid').innerHTML = [
+    {k: `波纹板/壳边漏连(${s.shell_bodies||0}壳)`, v: s.shell_edge_gaps_total||0, cls: (s.shell_edge_gaps_total||0)>0 ? 'err' : 'ok', tab:'missing'},
+    {k: '实体漏接触', v: s.solid_missing_total||0, cls: (s.solid_missing_total||0)>0 ? 'err' : 'ok', tab:'missing'},
+    {k: '孤立/脱离体', v: s.isolated_bodies||0, cls: (s.isolated_bodies||0)>0 ? 'err' : 'ok', tab:'missing'},
+    {k: `隔空误连(>${s.gap_tol_mm||3}mm)`, v: s.large_gap_contacts||0, cls: (s.large_gap_contacts||0)>0 ? 'warn' : 'ok', tab:'false'},
+    {k: '重复接触', v: s.duplicate_contacts||0, cls: (s.duplicate_contacts||0)>0 ? 'warn' : 'ok', tab:'false'},
+    {k: `有效唯一对/${s.active_contacts||0}`, v: s.unique_pairs||0, cls: '', tab:'all'},
+  ].map(x => `<div class="kpi ${x.cls}" onclick="switchMainTab('${x.tab}')"><div class="k">${esc(x.k)}</div><div class="v">${x.v}</div></div>`).join('');
+
+  const fs = CONN_DATA.findings || [];
+  $('findingsSummary').textContent = `智能诊断结论（共 ${fs.length} 项）`;
+  $('findingsBox').innerHTML = fs.map(f =>
+    `<div class="finding ${esc(f.level||'info')}"><div class="t">${esc(f.title||'')}</div>` +
+    `<div class="d">${esc(f.detail||'')}</div>${f.action ? `<div class="a">建议：${esc(f.action)}</div>` : ''}</div>`
+  ).join('');
+
+  // 批量按钮状态
+  const sugN = (CONN_DATA.delete_suggest_oids || []).length;
+  const mgN = (CONN_DATA.mergeable_groups || []).length;
+  const dupN = (CONN_DATA.duplicate_oids || []).length;
+  const lgN = (CONN_DATA.large_gap_oids || []).length;
+  const brkN = (CONN_DATA.broken_oids || []).length;
+  $('btnDelSuggest').disabled = sugN === 0;
+  $('btnDelSuggest').textContent = sugN ? `🗑 一键删建议项 (${sugN})` : '🗑 无建议删项';
+  $('btnMergeSplit').disabled = mgN === 0;
+  $('btnMergeSplit').textContent = mgN ? `🔗 合并同面拆分 (${mgN}组)` : '🔗 无拆分';
+  $('btnGroupDel').disabled = sugN === 0;
+  $('btnGroupDel').textContent = sugN ? `📁 归入待删组 (${sugN})` : '📁 归入待删组';
+  $('btnDelDup').disabled = dupN === 0;
+  $('btnDelDup').textContent = dupN ? `删重复 (${dupN})` : '无重复';
+  $('btnSuppLargeGap').disabled = lgN === 0;
+  $('btnSuppLargeGap').textContent = lgN ? `抑隔空 (${lgN})` : '无隔空';
+  $('btnDelBrk').disabled = brkN === 0;
+  $('btnDelBrk').textContent = brkN ? `删问号 (${brkN})` : '无问号';
+  $('btnRenameDef').disabled = (s.active_contacts || 0) === 0;
+
+  renderShellGaps();
+  renderSolidMissing();
+  renderIsolated();
+  renderFalseFilters();
+  renderFalseTable();
+  renderGroups();
+  renderAllTable();
+}
+
+function _updateMissingBars(kind){
+  const set = CHECKED_MISSING[kind];
+  const bar = $(kind + 'BatchBar');
+  const cnt = $(kind + 'SelCnt');
+  if(bar) bar.hidden = (set.size === 0);
+  if(cnt) cnt.textContent = set.size;
+  const hdrChk = $('chkAllMiss_' + kind);
+  const vis = VISIBLE_MISSING[kind] || [];
+  if(hdrChk){
+    const vc = vis.filter(i => set.has(i)).length;
+    hdrChk.checked = vis.length > 0 && vc === vis.length;
+    hdrChk.indeterminate = vc > 0 && vc < vis.length;
+  }
+}
+
+function toggleMissingCheck(ev, kind, idx){
+  ev.stopPropagation();
+  const checked = !!ev.target.checked;
+  const set = CHECKED_MISSING[kind];
+  const vis = VISIBLE_MISSING[kind] || [];
+  if(ev.shiftKey && LAST_MISS_IDX[kind] != null && vis.length){
+    const p1 = vis.indexOf(LAST_MISS_IDX[kind]), p2 = vis.indexOf(idx);
+    if(p1 >= 0 && p2 >= 0){
+      const lo = Math.min(p1, p2), hi = Math.max(p1, p2);
+      for(let k = lo; k <= hi; k++){
+        if(checked) set.add(vis[k]); else set.delete(vis[k]);
+      }
+      LAST_MISS_IDX[kind] = idx;
+      if(kind === 'shell') renderShellGaps(); else renderSolidMissing();
+      return;
+    }
+  }
+  if(checked) set.add(idx); else set.delete(idx);
+  LAST_MISS_IDX[kind] = idx;
+  _updateMissingBars(kind);
+}
+
+function toggleAllMissing(ev, kind){
+  ev.stopPropagation();
+  const checked = !!ev.target.checked;
+  const set = CHECKED_MISSING[kind];
+  (VISIBLE_MISSING[kind] || []).forEach(i => { if(checked) set.add(i); else set.delete(i); });
+  if(kind === 'shell') renderShellGaps(); else renderSolidMissing();
+}
+
+function selectAllMissing(kind){
+  const set = CHECKED_MISSING[kind];
+  (VISIBLE_MISSING[kind] || []).forEach(i => set.add(i));
+  if(kind === 'shell') renderShellGaps(); else renderSolidMissing();
+}
+
+function clearMissingChecked(kind){
+  CHECKED_MISSING[kind].clear();
+  LAST_MISS_IDX[kind] = null;
+  if(kind === 'shell') renderShellGaps(); else renderSolidMissing();
+}
+
+async function batchCreateMissing(kind){
+  if(!CONN_DATA) return;
+  const idxs = [...CHECKED_MISSING[kind]].sort((a,b) => a - b);
+  if(!idxs.length){ toast('请先勾选要补建的项'); return; }
+  const items = [];
+  if(kind === 'shell'){
+    const list = CONN_DATA.shell_edge_gaps || [];
+    for(const idx of idxs){
+      const it = list[idx];
+      if(!it || !(it.edge_ids||[]).length || !(it.neighbor_face_ids||[]).length) continue;
+      items.push({
+        src_ids: it.edge_ids,
+        tgt_ids: it.neighbor_face_ids,
+        contact_type: 'Bonded',
+        label: `${it.shell_name}(${it.side}) ↔ ${it.neighbor_body}`,
+      });
+    }
+  }else{
+    const list = CONN_DATA.missing_contacts || [];
+    for(const idx of idxs){
+      const it = list[idx];
+      if(!it || !(it.face_ids_a||[]).length || !(it.face_ids_b||[]).length) continue;
+      items.push({
+        src_ids: it.face_ids_a,
+        tgt_ids: it.face_ids_b,
+        contact_type: 'Bonded',
+        label: `${it.body_a} ↔ ${it.body_b}`,
+      });
+    }
+  }
+  if(!items.length){ toast('勾选项缺少有效几何边/面 ID'); return; }
+  if(!confirm(`确认在 Mechanical「MeshKit_补建接触」组中一次性补建已勾选的 ${items.length} 条 Bonded 接触？`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'batch_create_contacts', items},
+    `正在批量补建 ${items.length} 条接触（MeshKit_补建接触）…`);
+  if(r && r.ok){
+    CHECKED_MISSING[kind].clear();
+    const mgTxt = r.merged ? `（其中 ${r.merged} 项已自动并入同面已有接触）` : '';
+    toast(`${r.cancelled?'已停止，':'已完成：'}处理 ${r.done}/${r.total} 条接触${mgTxt}`, 4800);
+    analyzeContacts();
+  }else{
+    toast('批量补建失败：' + ((r && r.error) || ''));
+    renderAll();
+  }
+}
+
+function renderShellGaps(){
+  const list = (CONN_DATA && CONN_DATA.shell_edge_gaps) || [];
+  const bf = BODY_FILTER ? BODY_FILTER.name : '';
+  const q = (($('shellSearchInp') && $('shellSearchInp').value) || '').trim().toLowerCase();
+  const rows = list.map((it, idx) => ({it, idx})).filter(({it}) => {
+    if(bf && it.shell_name !== bf && it.neighbor_body !== bf) return false;
+    if(!q) return true;
+    return `${it.shell_name} ${it.side} ${it.neighbor_body}`.toLowerCase().indexOf(q) >= 0;
+  });
+  VISIBLE_MISSING.shell = rows.map(r => r.idx);
+  $('shellGapSub').textContent = bf ? `（该件关联 ${rows.length} 处 / 全局 ${list.length} 处）` : `（共 ${list.length} 处漏连边界）`;
+  setTimeout(() => _updateMissingBars('shell'), 0);
+  if(!rows.length){
+    $('shellGapsBox').innerHTML = `<div class="muted" style="padding:14px;text-align:center;color:#059669">${bf ? `✓ 零件「${esc(bf)}」无中面壳体边界漏接触。` : '✓ 未发现中面壳体/波纹板外边界漏接触！'}</div>`;
+    return;
+  }
+  $('shellGapsBox').innerHTML = `<table><thead><tr>` +
+    `<th style="width:28px;text-align:center"><input type="checkbox" class="row-chk" id="chkAllMiss_shell" onclick="toggleAllMissing(event, 'shell')" title="全选当前 ${rows.length} 处"></th>` +
+    `<th>中面壳体 / 波纹板</th><th>漏连方位与边数</th><th>紧邻未连零件</th><th class="num">最小间距</th><th>操作</th>` +
+    `</tr></thead><tbody>` +
+    rows.map(({it, idx}) => {
+      const sel = (SELECTED && SELECTED.kind === 'shell_edge' && SELECTED.idx === idx) ? 'selected' : '';
+      const chk = CHECKED_MISSING.shell.has(idx) ? 'checked' : '';
+      const tierTag = it.gap_tier === 'tight'
+        ? `<span class="tag err">紧邻漏连</span>`
+        : `<span class="tag warn">偏置/大隙漏连</span>`;
+      return `<tr class="crow ${sel}" onclick="selectShellGap(${idx})">` +
+        `<td style="text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="row-chk" ${chk} onclick="toggleMissingCheck(event, 'shell', ${idx})"></td>` +
+        `<td><b>${esc(it.shell_name)}</b>${it.shell_thickness_mm ? ` <span class="muted">(${it.shell_thickness_mm}mm)</span>` : ''}</td>` +
+        `<td><span class="tag err">${esc(it.side)}</span> <span class="muted">${it.edge_count}段 / ${it.total_length_mm}mm</span></td>` +
+        `<td><span style="color:#2dd4bf">●</span> ${esc(it.neighbor_body)} ${tierTag}</td>` +
+        `<td class="num" style="color:${it.gap_tier==='tight'?'#ff9d9d':'#ffd48a'};font-weight:700">${it.min_gap_mm} mm</td>` +
+        `<td style="white-space:nowrap" onclick="event.stopPropagation()">` +
+          `<button class="btn ok xs" onclick="createMissingContact('shell', ${idx})" title="用这些漏连边界边 + 相邻零件面自动创建 Bonded 接触">+ 补建</button> ` +
+          `<button class="btn xs" onclick="selectShellGap(${idx})">定位</button>` +
+        `</td></tr>`;
+    }).join('') +
+    `</tbody></table>`;
+}
+
+function renderSolidMissing(){
+  const list = (CONN_DATA && CONN_DATA.missing_contacts) || [];
+  const bf = BODY_FILTER ? BODY_FILTER.name : '';
+  const q = (($('missSearchInp') && $('missSearchInp').value) || '').trim().toLowerCase();
+  const rows = list.map((it, idx) => ({it, idx})).filter(({it}) => {
+    if(bf && it.body_a !== bf && it.body_b !== bf) return false;
+    if(!q) return true;
+    return `${it.body_a} ${it.body_b}`.toLowerCase().indexOf(q) >= 0;
+  });
+  VISIBLE_MISSING.solid = rows.map(r => r.idx);
+  $('solidMissSub').textContent = bf ? `（该件关联 ${rows.length} 对 / 全局 ${list.length} 对）` : `（共 ${list.length} 对紧贴未建接触）`;
+  setTimeout(() => _updateMissingBars('solid'), 0);
+  if(!rows.length){
+    $('solidMissBox').innerHTML = `<div class="muted" style="padding:14px;text-align:center;color:#059669">${bf ? `✓ 零件「${esc(bf)}」无实体贴合漏接触。` : '✓ 未发现紧贴但漏建接触的实体零件对！'}</div>`;
+    return;
+  }
+  $('solidMissBox').innerHTML = `<table><thead><tr>` +
+    `<th style="width:28px;text-align:center"><input type="checkbox" class="row-chk" id="chkAllMiss_solid" onclick="toggleAllMissing(event, 'solid')" title="全选当前 ${rows.length} 对"></th>` +
+    `<th>零件 A ↔ 零件 B</th><th class="num">邻近面数</th><th class="num">最小面距</th><th>操作</th>` +
+    `</tr></thead><tbody>` +
+    rows.map(({it, idx}) => {
+      const sel = (SELECTED && SELECTED.kind === 'missing_solid' && SELECTED.idx === idx) ? 'selected' : '';
+      const chk = CHECKED_MISSING.solid.has(idx) ? 'checked' : '';
+      return `<tr class="crow ${sel}" onclick="selectSolidMissing(${idx})">` +
+        `<td style="text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="row-chk" ${chk} onclick="toggleMissingCheck(event, 'solid', ${idx})"></td>` +
+        `<td><span style="color:#ff9f1c">●</span> <b>${esc(it.body_a)}</b>${it.is_shell_a?' <span class="tag info">中面壳体</span>':''} ↔ <span style="color:#2dd4bf">●</span> <b>${esc(it.body_b)}</b>${it.is_shell_b?' <span class="tag info">中面壳体</span>':''}</td>` +
+        `<td class="num muted">${(it.face_ids_a||[]).length} / ${(it.face_ids_b||[]).length}</td>` +
+        `<td class="num" style="color:#ff9d9d;font-weight:700">${it.gap_mm} mm</td>` +
+        `<td style="white-space:nowrap" onclick="event.stopPropagation()">` +
+          `<button class="btn ok xs" onclick="createMissingContact('solid', ${idx})" title="自动用两零件邻近面创建 Bonded 接触">+ 补建</button> ` +
+          `<button class="btn xs" onclick="selectSolidMissing(${idx})">定位</button>` +
+        `</td></tr>`;
+    }).join('') +
+    `</tbody></table>`;
+}
+
+function renderIsolated(){
+  const bf = BODY_FILTER ? BODY_FILTER.name : '';
+  const allIso = (CONN_DATA && CONN_DATA.isolated) || [];
+  const iso = bf ? allIso.filter(b => b.name === bf || b.nearest_body === bf) : allIso;
+  const s = (CONN_DATA && CONN_DATA.summary) || {};
+  if(!iso.length){
+    $('isolatedBox').innerHTML = (!bf && s.total_bodies > 1)
+      ? `<div class="muted" style="color:#059669;margin-top:4px">✓ 整体连通性正常：全部 ${s.total_bodies} 个体已连成 1 个连通装配体（无悬空孤立体）。</div>`
+      : (bf ? `<div class="muted" style="color:#059669;margin-top:4px">✓ 零件「${esc(bf)}」已接入主装配体，非孤立体。</div>` : '');
+    return;
+  }
+  $('isolatedBox').innerHTML = `<details class="subbox" open>` +
+    `<summary style="color:#ff9d9d">🔴 孤立 / 脱离主装配体的零件（${iso.length} 个）</summary>` +
+    `<div style="max-height:170px;overflow:auto;margin-top:6px"><table><thead><tr>` +
+    `<th>体名</th><th>状态</th><th>最近邻主体</th><th class="num">最小距离</th></tr></thead><tbody>` +
+    iso.map(b => `<tr class="crow" onclick="selectIsolated(${JSON.stringify(b.name)})">` +
+      `<td><b>${esc(b.name)}</b></td>` +
+      `<td>${b.degree===0?'<span class="tag err">完全孤立</span>':`<span class="tag warn">脱离分量#${b.component_idx}</span>`}</td>` +
+      `<td>${esc(b.nearest_body||'—')}</td>` +
+      `<td class="num">${b.nearest_gap_mm!=null?b.nearest_gap_mm+' mm':'—'}</td></tr>`).join('') +
+    `</tbody></table></div></details>`;
+}
+
+function renderFalseFilters(){
+  const bf = BODY_FILTER ? BODY_FILTER.name : '';
+  const rows = ((CONN_DATA && CONN_DATA.contacts) || []).filter(c => !c.suppressed && (!bf || contactMatchesBody(c, bf)));
+  const cnts = {
+    delete_suggest: rows.filter(c => (c.issues||[]).some(k => DELETE_SUGGEST_KEYS.includes(k))).length,
+    partial_shell_edge: rows.filter(c => (c.issues||[]).includes('partial_shell_edge')).length,
+    t_joint_face: rows.filter(c => (c.issues||[]).includes('t_joint_face')).length,
+    large_gap: rows.filter(c => (c.issues||[]).includes('large_gap')).length,
+    duplicate: rows.filter(c => (c.issues||[]).includes('duplicate')).length,
+    broken: rows.filter(c => (c.issues||[]).includes('broken')).length,
+    wide_scope: rows.filter(c => (c.issues||[]).includes('wide_scope')).length,
+    all_false: rows.filter(c => (c.issues||[]).some(k => FALSE_KEYS.includes(k))).length,
+  };
+  const chips = [
+    ['delete_suggest', `🗑 建议删除汇总 (${cnts.delete_suggest})`],
+    ['partial_shell_edge', `残缺边接触 (${cnts.partial_shell_edge})`],
+    ['t_joint_face', `T型壳面-面 (${cnts.t_joint_face})`],
+    ['large_gap', `隔空误粘连 (${cnts.large_gap})`],
+    ['duplicate', `重复 (${cnts.duplicate})`],
+    ['broken', `问号 (${cnts.broken})`],
+    ['wide_scope', `宽选远处面 (${cnts.wide_scope})`],
+  ];
+  $('falseFilterBar').innerHTML = chips.map(([k, lbl]) =>
+    `<button type="button" class="chip ${FALSE_FILTER===k?'active':''}" onclick="setFalseFilter('${k}')">${esc(lbl)}</button>`
+  ).join('');
+}
+function setFalseFilter(k){ FALSE_FILTER = k; renderFalseFilters(); renderFalseTable(); }
+
+function _updateBatchBars(){
+  const n = CHECKED_OIDS.size;
+  ['false', 'all'].forEach(scope => {
+    const bar = $(scope + 'BatchBar');
+    const cnt = $(scope + 'SelCnt');
+    if(bar) bar.hidden = (n === 0);
+    if(cnt) cnt.textContent = n;
+    const hdrChk = $('chkAll_' + scope);
+    const vis = VISIBLE_OIDS[scope] || [];
+    if(hdrChk){
+      const visChecked = vis.filter(id => CHECKED_OIDS.has(id)).length;
+      hdrChk.checked = vis.length > 0 && visChecked === vis.length;
+      hdrChk.indeterminate = visChecked > 0 && visChecked < vis.length;
+    }
+  });
+}
+
+function toggleRowCheck(ev, oid, scope){
+  ev.stopPropagation();
+  const checked = !!ev.target.checked;
+  const vis = VISIBLE_OIDS[scope] || [];
+  if(ev.shiftKey && LAST_CHK_OID != null && vis.length){
+    const i1 = vis.indexOf(LAST_CHK_OID), i2 = vis.indexOf(oid);
+    if(i1 >= 0 && i2 >= 0){
+      const lo = Math.min(i1, i2), hi = Math.max(i1, i2);
+      for(let i = lo; i <= hi; i++){
+        if(checked) CHECKED_OIDS.add(vis[i]); else CHECKED_OIDS.delete(vis[i]);
+      }
+      renderFalseTable(); renderAllTable();
+      LAST_CHK_OID = oid;
+      return;
+    }
+  }
+  if(checked) CHECKED_OIDS.add(oid); else CHECKED_OIDS.delete(oid);
+  LAST_CHK_OID = oid;
+  // 同步另一张表同 OID 勾选状态
+  document.querySelectorAll(`input.row-chk[data-oid="${oid}"]`).forEach(el => { el.checked = checked; });
+  _updateBatchBars();
+}
+
+function toggleAllVisible(ev, scope){
+  ev.stopPropagation();
+  const checked = !!ev.target.checked;
+  const vis = VISIBLE_OIDS[scope] || [];
+  vis.forEach(id => { if(checked) CHECKED_OIDS.add(id); else CHECKED_OIDS.delete(id); });
+  renderFalseTable(); renderAllTable();
+}
+
+function selectAllVisible(scope){
+  (VISIBLE_OIDS[scope] || []).forEach(id => CHECKED_OIDS.add(id));
+  renderFalseTable(); renderAllTable();
+}
+
+function clearChecked(){
+  CHECKED_OIDS.clear();
+  LAST_CHK_OID = null;
+  renderFalseTable(); renderAllTable();
+}
+
+async function batchDeleteChecked(){
+  const oids = [...CHECKED_OIDS];
+  if(!oids.length){ toast('请先勾选要删除的接触'); return; }
+  if(!confirm(`确认直接删除已勾选的 ${oids.length} 条接触？（底层自动打包高速删除，不可撤销）`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'delete', oids}, `正在批量删除已勾选的 ${oids.length} 条接触…`);
+  if(r && r.ok){
+    CHECKED_OIDS.clear();
+    if(SELECTED && SELECTED.kind === 'contact' && oids.includes(SELECTED.item.oid)) SELECTED = null;
+    toast(`${r.cancelled?'已停止，':'已完成：'}删除 ${r.done}/${r.total} 条接触`, 4500);
+    analyzeContacts();
+  }else{
+    toast('批量删除失败：' + ((r && r.error) || ''));
+    renderAll();
+  }
+}
+
+async function batchSuppressChecked(){
+  const oids = [...CHECKED_OIDS];
+  if(!oids.length){ toast('请先勾选要抑制的接触'); return; }
+  if(!confirm(`确认抑制已勾选的 ${oids.length} 条接触？（可随时恢复）`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'suppress', oids}, `正在批量抑制已勾选的 ${oids.length} 条接触…`);
+  if(r && r.ok){
+    CHECKED_OIDS.clear();
+    toast(`${r.cancelled?'已停止，':'已完成：'}抑制 ${r.done}/${r.total} 条接触`, 4500);
+    analyzeContacts();
+  }else{
+    toast('批量抑制失败：' + ((r && r.error) || ''));
+    renderAll();
+  }
+}
+
+function _contactTableHTML(rows, scope){
+  VISIBLE_OIDS[scope] = rows.map(c => c.oid);
+  if(!rows.length){
+    setTimeout(_updateBatchBars, 0);
+    return `<div class="muted" style="padding:16px;text-align:center">当前筛选条件下无匹配接触。</div>`;
+  }
+  const gapTol = (CONN_DATA && CONN_DATA.summary && CONN_DATA.summary.gap_tol_mm) || 3.0;
+  const ctypes = ['Bonded','NoSeparation','Frictionless','Rough','Frictional'];
+  const show = rows.slice(0, 260);
+  setTimeout(_updateBatchBars, 0);
+  return `<table><thead><tr>` +
+    `<th style="width:28px;text-align:center"><input type="checkbox" class="row-chk" id="chkAll_${scope}" onclick="toggleAllVisible(event, '${scope}')" title="全选/取消全选当前筛选的全部 ${rows.length} 条"></th>` +
+    `<th>接触名 / 组</th><th>接触体 ↔ 目标体</th><th class="num">面数 / 间隙</th><th>类型</th><th>诊断</th><th>操作</th>` +
+    `</tr></thead><tbody>` +
+    show.map(c => {
+      const sel = (SELECTED && SELECTED.kind==='contact' && SELECTED.item.oid===c.oid) ? 'selected' : '';
+      const chk = CHECKED_OIDS.has(c.oid) ? 'checked' : '';
+      const iss = c.issues || [];
+      const tags = c.suppressed ? `<span class="tag muted">已抑制</span>` :
+        (iss.length ? iss.map(k => {
+          const m = TAG_META[k] || {label:k, cls:'info'};
+          const tip = (k==='duplicate' && c.dup_of) ? ` title="重复于：${esc(c.dup_of)}"` :
+                      (k==='wide_scope' && c.max_face_gap_mm) ? ` title="最远面距 ${c.max_face_gap_mm} mm"` : '';
+          return `<span class="tag ${m.cls}"${tip}>${esc(m.label)}</span>`;
+        }).join('') : `<span class="tag ok">正常</span>`);
+      const gColor = (c.gap_mm != null && c.gap_mm > gapTol) ? '#ffd48a' : '#8b98a8';
+      const opts = ctypes.map(t => `<option value="${t}" ${c.contact_type===t?'selected':''}>${t}</option>`).join('');
+      const extra = (!ctypes.includes(c.contact_type) && c.contact_type) ? `<option value="${esc(c.contact_type)}" selected>${esc(c.contact_type)}</option>` : '';
+      return `<tr class="crow ${sel}" id="crow_${c.oid}" style="${c.suppressed?'opacity:.52':''}" onclick="selectContact(${c.oid}, false)">` +
+        `<td style="text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="row-chk" data-oid="${c.oid}" ${chk} onclick="toggleRowCheck(event, ${c.oid}, '${scope}')"></td>` +
+        `<td style="max-width:135px"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.name)}">${esc(c.name)}</div><div class="muted" style="font-size:11px">${esc(c.group)}</div></td>` +
+        `<td style="line-height:1.32"><div><span style="color:#ff8a8a">●</span> ${esc(c.contact_body_str)}</div><div><span style="color:#66b3ff">●</span> ${esc(c.target_body_str)}</div></td>` +
+        `<td class="num" style="white-space:nowrap"><div>${c.src_count}/${c.tgt_count}面</div><div style="color:${gColor};font-weight:${c.gap_mm>gapTol?'700':'400'}">${c.gap_mm!=null?c.gap_mm+'mm':'—'}</div></td>` +
+        `<td onclick="event.stopPropagation()"><select class="type-sel" onchange="changeType(${c.oid}, this.value)" ${c.suppressed?'disabled':''}>${extra}${opts}</select></td>` +
+        `<td>${tags}</td>` +
+        `<td style="white-space:nowrap" onclick="event.stopPropagation()">` +
+          `<button class="btn danger xs" onclick="deleteContact(${c.oid}, ${JSON.stringify(c.name)})" title="直接删除">删</button> ` +
+          `<button class="btn xs" onclick="toggleSuppress(${c.oid}, ${c.suppressed?'false':'true'})">${c.suppressed?'恢复':'抑'}</button> ` +
+          `<button class="btn xs" onclick="flipContact(${c.oid})" title="翻转 Contact/Target">翻</button>` +
+        `</td></tr>`;
+    }).join('') +
+    `</tbody></table>` +
+    (rows.length > 260 ? `<div class="muted" style="padding:6px;text-align:center">仅展示前 260 条（点表头复选框会选中当前筛选的全部 ${rows.length} 条）。</div>` : '');
+}
+
+function renderFalseTable(){
+  const bf = BODY_FILTER ? BODY_FILTER.name : '';
+  const q = (($('falseSearchInp') && $('falseSearchInp').value) || '').trim().toLowerCase();
+  const rows = ((CONN_DATA && CONN_DATA.contacts) || []).filter(c => {
+    if(c.suppressed) return false;
+    if(bf && !contactMatchesBody(c, bf)) return false;
+    const iss = c.issues || [];
+    if(FALSE_FILTER === 'delete_suggest' && !iss.some(k => DELETE_SUGGEST_KEYS.includes(k))) return false;
+    else if(FALSE_FILTER === 'all_false' && !iss.some(k => FALSE_KEYS.includes(k))) return false;
+    else if(FALSE_FILTER !== 'delete_suggest' && FALSE_FILTER !== 'all_false' && !iss.includes(FALSE_FILTER)) return false;
+    if(q && `${c.name} ${c.group} ${c.contact_body_str} ${c.target_body_str} ${c.delete_reason||''}`.toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  $('falseTableBox').innerHTML = _contactTableHTML(rows, 'false');
+}
+
+function renderGroups(){
+  const gs = (CONN_DATA && CONN_DATA.groups) || [];
+  if(!gs.length){ $('groupsBox').innerHTML = ''; return; }
+  const anyOver = gs.some(g => g.oversized_tol);
+  $('groupsBox').innerHTML = `<details class="subbox" open>` +
+    `<summary>接触组管理（共 ${gs.length} 组${anyOver ? ' · ⚠ 有组容差过大' : ''} · 支持 0.1 秒删整组/抑整组）</summary>` +
+    `<div style="overflow:auto;margin-top:6px"><table><thead><tr>` +
+    `<th>接触组</th><th class="num">有效/总数</th><th>容差</th><th>面-面/面-边/边-边</th><th>快捷操作</th>` +
+    `</tr></thead><tbody>` +
+    gs.map(g =>
+      `<tr style="${g.suppressed?'opacity:.55':''}"><td><b>${esc(g.name)}</b>${g.suppressed?' <span class="tag muted">已抑制</span>':''}</td>` +
+      `<td class="num">${g.active}/${g.total}</td>` +
+      `<td style="${g.oversized_tol?'color:#ffd48a;font-weight:700':''}">${g.tolerance_mm}mm${g.oversized_tol?' ⚠':''}</td>` +
+      `<td class="muted">${esc(g.face_face)}/${esc(g.face_edge)}/${esc(g.edge_edge)}</td>` +
+      `<td style="white-space:nowrap">` +
+        `<button class="btn danger xs" onclick="groupAction(${g.oid}, 'delete_group', ${JSON.stringify(g.name)})" title="直接删除整个冗余接触组（0.1秒秒删）">删整组</button> ` +
+        `<button class="btn xs ${g.suppressed?'':'warn'}" onclick="groupAction(${g.oid}, '${g.suppressed?'unsuppress_group':'suppress_group'}', ${JSON.stringify(g.name)})">${g.suppressed?'恢复':'抑整组'}</button> ` +
+        `<input type="number" id="gt_${g.oid}" value="${Math.min(2.0, g.tolerance_mm||2.0)}" step="0.5" min="0.1" style="width:46px;padding:1px 4px;font-size:11px">` +
+        `<button class="btn xs" onclick="setGroupTol(${g.oid})">改容差</button>` +
+      `</td></tr>`
+    ).join('') +
+    `</tbody></table></div></details>`;
+  const prevG = $('groupFilterSel').value;
+  $('groupFilterSel').innerHTML = '<option value="">全部接触组</option>' +
+    gs.map(g => `<option value="${esc(g.name)}" ${prevG===g.name?'selected':''}>${esc(g.name)} (${g.active})</option>`).join('');
+}
+
+function renderAllTable(){
+  const bf = BODY_FILTER ? BODY_FILTER.name : '';
+  const q = (($('allSearchInp') && $('allSearchInp').value) || '').trim().toLowerCase();
+  const gf = ($('groupFilterSel') && $('groupFilterSel').value) || '';
+  const rows = ((CONN_DATA && CONN_DATA.contacts) || []).filter(c => {
+    if(bf && !contactMatchesBody(c, bf)) return false;
+    if(gf && c.group !== gf) return false;
+    if(q && `${c.name} ${c.group} ${c.contact_body_str} ${c.target_body_str} ${c.contact_type}`.toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  $('allCountTxt').textContent = bf ? `该件关联 ${rows.length} 条` : `共 ${rows.length} 条`;
+  $('allTableBox').innerHTML = _contactTableHTML(rows, 'all');
+}
+
+/* ==================== 选中、定位与修改动作 ==================== */
+function selectShellGap(idx){
+  const it = CONN_DATA && (CONN_DATA.shell_edge_gaps || [])[idx];
+  if(!it) return;
+  SELECTED = {kind:'shell_edge', item:it, idx};
+  renderBodyFilterBanner(); renderShellGaps(); renderInspector();
+  if($('chkAutoFocus').checked && it.edge_bb) focusCameraOnBbox(_unionBbs(it.edge_bb, it.neighbor_bb) || it.edge_bb);
+  render3D();
+  if($('chkSyncMech').checked){
+    syncFocusMechanical({entity_ids: (it.edge_ids || []).concat((it.neighbor_face_ids || []).slice(0, 20)), label: `${it.shell_name} ${it.side}`});
+  }
+}
+function selectSolidMissing(idx){
+  const it = CONN_DATA && (CONN_DATA.missing_contacts || [])[idx];
+  if(!it) return;
+  SELECTED = {kind:'missing_solid', item:it, idx};
+  renderBodyFilterBanner(); renderSolidMissing(); renderInspector();
+  if($('chkAutoFocus').checked){
+    const bb = _unionBbs(it.bb_a, it.bb_b);
+    if(bb) focusCameraOnBbox(bb);
+  }
+  render3D();
+  if($('chkSyncMech').checked){
+    syncFocusMechanical({entity_ids: (it.face_ids_a||[]).concat(it.face_ids_b||[]), label: `${it.body_a} ↔ ${it.body_b}`});
+  }
+}
+function selectContact(oid, scrollRow){
+  const it = CONN_DATA && (CONN_DATA.contacts || []).find(x => x.oid === oid);
+  if(!it) return;
+  SELECTED = {kind:'contact', item:it};
+  renderBodyFilterBanner(); renderFalseTable(); renderAllTable(); renderInspector();
+  if($('chkAutoFocus').checked){
+    const bb = _unionBbs(it.src_bb, it.tgt_bb);
+    if(bb) focusCameraOnBbox(bb);
+  }
+  render3D();
+  if(scrollRow){ const tr = $('crow_' + oid); if(tr) tr.scrollIntoView({block:'nearest', behavior:'smooth'}); }
+  if($('chkSyncMech').checked) syncFocusMechanical({oid});
+}
+function selectIsolated(bodyName){
+  const it = CONN_DATA && (CONN_DATA.isolated || []).find(x => x.name === bodyName);
+  if(!it) return;
+  SELECTED = {kind:'isolated', item:it};
+  renderBodyFilterBanner(); renderInspector();
+  if($('chkAutoFocus').checked){
+    const bb = _unionBbs(it.body_bb, it.nearest_bb) || it.body_bb;
+    if(bb) focusCameraOnBbox(bb);
+  }
+  render3D();
+  if($('chkSyncMech').checked) syncFocusMechanical({body_oid: it.oid, body_name: it.name});
+}
+function clearSelection(){
+  SELECTED = null;
+  BODY_FILTER = null;
+  if($('chkIsolatePair')) $('chkIsolatePair').checked = false;
+  renderBodyFilterBanner();
+  resetCamera(); renderAll(); renderInspector();
+}
+
+function _renderClickableBodies(names, fallbackStr){
+  const arr = (names && names.length) ? names : [];
+  if(!arr.length) return esc(fallbackStr || '—');
+  return arr.map(n => `<span class="insp-link" title="点击按此零件筛选全部关联接触" data-body="${esc(n)}" onclick="selectBodyByName(this.dataset.body, true)">${esc(n)}</span>`).join(', ');
+}
+
+function renderInspector(){
+  const titleEl = $('inspTitle'), bodyEl = $('inspBody'), clr = $('btnClearSel');
+  if(!SELECTED){
+    titleEl.textContent = '当前定位对象：全览模式（可直接点击 3D 任意零件，或点击右侧列表/热点图钉）';
+    clr.hidden = true;
+    bodyEl.innerHTML = '• <b>3D 点选零件查接触</b>：直接在左侧 3D 模型上<b style="color:#b45309">单击任意零部件</b>，即可高亮该件（橙黄）及所有接触邻件（蓝色）/漏连邻件（青色），并在右侧实时列出与该零件相关的全部接触。<br>• <b>漏接触 / 误接触</b>：点击右侧列表或 3D 热点图钉，可精确查看漏连边界边、接触面间距，并一键补建或清理。';
+    return;
+  }
+  clr.hidden = false;
+  if(SELECTED.kind === 'body'){
+    const b = SELECTED.item;
+    const st = CONN_DATA ? getBodyRelatedStats(b.name) : null;
+    const allN = st ? st.allContacts.length : 0;
+    const actN = st ? st.activeContacts.length : 0;
+    const supN = st ? st.suppressedContacts.length : 0;
+    const badN = st ? st.falseContacts.length : 0;
+    const missN = st ? (st.shellGaps.length + st.solidMissing.length) : 0;
+    const nbList = st ? [...st.neighbors.values()].sort((a, x) => x.count - a.count) : [];
+    const missNbList = st ? [...st.missingNeighbors] : [];
+    titleEl.innerHTML = `3D 点选零件：<code>${esc(b.name)}</code> ${b.is_shell ? '<span class="tag info">中面壳体</span>' : '<span class="tag muted">实体</span>'}`;
+    const nbHtml = (nbList.length || missNbList.length)
+      ? `<div style="font-size:11.5px;color:var(--muted);margin-top:4px">关联零件（点击任意胶囊可跳转查看该邻件的接触）：</div><div class="nb-pills">` +
+        nbList.map(nb => `<span class="nb-pill" data-body="${esc(nb.name)}" onclick="selectBodyByName(this.dataset.body, true)" title="点击查看与「${esc(nb.name)}」相关的全部接触"><span style="color:#2563eb">●</span> ${esc(nb.name)} <span class="nb-cnt">(${nb.count}条${nb.bad ? `·${nb.bad}异常` : ''})</span></span>`).join('') +
+        missNbList.filter(mn => !st.neighbors.has(mn)).map(mn => `<span class="nb-pill miss" data-body="${esc(mn)}" onclick="selectBodyByName(this.dataset.body, true)" title="紧邻但未建接触，点击切换至此零件"><span style="color:#0d9488">●</span> ${esc(mn)} <span class="nb-cnt">(漏连)</span></span>`).join('') +
+        `</div>`
+      : `<div class="muted" style="margin:4px 0 8px">当前未检测到与该零件相连的接触邻件。</div>`;
+    bodyEl.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box picked"><div class="k">已选中零件（3D 橙黄高亮）</div><div class="v">${esc(b.name)}</div></div>
+        <div class="insp-box target"><div class="k">关联接触统计（蓝色为已连邻件 · 青色为漏连邻件）</div><div class="v">共 ${allN} 条（有效 ${actN}${supN ? ` / 抑 ${supN}` : ''} · 异常 ${badN} · 漏连 ${missN}）</div></div>
+      </div>
+      ${nbHtml}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn primary sm" data-bname="${esc(b.name)}" data-boid="${b.oid||''}" onclick="syncFocusMechanical({body_oid:this.dataset.boid?Number(this.dataset.boid):null, body_name:this.dataset.bname}, true)">🎯 在 Mechanical 中选中此件</button>
+        <button class="btn sm" onclick="switchMainTab('all')">📋 查看全部关联接触 (${allN})</button>
+        ${badN ? `<button class="btn warn sm" onclick="switchMainTab('false')">🗑 查看问题接触 (${badN})</button>` : ''}
+        ${missN ? `<button class="btn ok sm" onclick="switchMainTab('missing')">⚠ 查看漏接触 (${missN})</button>` : ''}
+        <button class="btn sm" onclick="clearBodyFilter()">✖ 清除零件筛选</button>
+      </div>`;
+  }else if(SELECTED.kind === 'shell_edge'){
+    const it = SELECTED.item;
+    titleEl.innerHTML = `波纹板/中面壳体边界漏接触：<code>${esc(it.shell_name)}</code> · <span style="color:#ff6b8b">${esc(it.side)}</span>`;
+    bodyEl.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box shell"><div class="k">中面壳体（橙色 · 霓虹红线为 ${it.edge_count} 段漏连边，总长 ${it.total_length_mm} mm）</div><div class="v">${_renderClickableBodies([it.shell_name], it.shell_name)}</div></div>
+        <div class="insp-box neighbor"><div class="k">紧邻未连零件（青色 · 最小距离 ${it.min_gap_mm} mm）</div><div class="v">${_renderClickableBodies([it.neighbor_body], it.neighbor_body)}</div></div>
+      </div>
+      <div class="muted" style="margin-bottom:8px">${esc(it.reason || '')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn ok sm" onclick="createMissingContact('shell', ${SELECTED.idx})">+ 一键在 Mechanical 补建 Bonded 接触</button>
+        <button class="btn primary sm" onclick="syncFocusMechanical({entity_ids:${JSON.stringify((it.edge_ids||[]).concat((it.neighbor_face_ids||[]).slice(0,20)))}, label:${JSON.stringify(it.shell_name+' '+it.side)}}, true)">🎯 在 Mechanical 选中这些漏连边</button>
+        ${BODY_FILTER ? `<button class="btn sm" onclick="returnToBodyOverview()">← 返回「${esc(BODY_FILTER.name)}」全景</button>` : ''}
+      </div>`;
+  }else if(SELECTED.kind === 'missing_solid'){
+    const it = SELECTED.item;
+    titleEl.innerHTML = `实体紧贴漏接触：<code>${esc(it.body_a)}</code> ↔ <code>${esc(it.body_b)}</code>`;
+    bodyEl.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box shell"><div class="k">零件 A（橙色 · ${(it.face_ids_a||[]).length} 个邻近面）</div><div class="v">${_renderClickableBodies([it.body_a], it.body_a)}</div></div>
+        <div class="insp-box neighbor"><div class="k">零件 B（青色 · ${(it.face_ids_b||[]).length} 个邻近面 · 面距 ${it.gap_mm} mm）</div><div class="v">${_renderClickableBodies([it.body_b], it.body_b)}</div></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn ok sm" onclick="createMissingContact('solid', ${SELECTED.idx})">+ 一键在 Mechanical 补建 Bonded 接触</button>
+        <button class="btn primary sm" onclick="syncFocusMechanical({entity_ids:${JSON.stringify((it.face_ids_a||[]).concat(it.face_ids_b||[]))}, label:${JSON.stringify(it.body_a+'-'+it.body_b)}}, true)">🎯 在 Mechanical 选中邻近面</button>
+        ${BODY_FILTER ? `<button class="btn sm" onclick="returnToBodyOverview()">← 返回「${esc(BODY_FILTER.name)}」全景</button>` : ''}
+      </div>`;
+  }else if(SELECTED.kind === 'contact'){
+    const c = SELECTED.item;
+    titleEl.innerHTML = `选中接触：<code>${esc(c.name)}</code> <span class="muted">（组：${esc(c.group)}）</span>`;
+    bodyEl.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box contact"><div class="k">Contact 接触体（红色 · ${c.src_count} 面 · 点击可筛该件）</div><div class="v">${_renderClickableBodies(c.contact_bodies, c.contact_body_str)}</div></div>
+        <div class="insp-box target"><div class="k">Target 目标体（蓝色 · ${c.tgt_count} 面 · 点击可筛该件）</div><div class="v">${_renderClickableBodies(c.target_bodies, c.target_body_str)}</div></div>
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-bottom:6px;color:#475569">
+        <span>面间距：<b>${c.gap_mm!=null?c.gap_mm+' mm':'—'}</b></span>
+        ${c.max_face_gap_mm!=null?`<span>最远面距：<b>${c.max_face_gap_mm} mm</b></span>`:''}
+        <span>类型：<b>${esc(c.contact_type)}</b></span>
+        <span>壳厚效应：${c.shell_thickness?'开':'关'}</span>
+      </div>
+      ${c.delete_reason ? `<div style="padding:6px 9px;margin-bottom:8px;border-radius:6px;background:#fef2f2;border-left:3px solid #ef4444;color:#991b1b;font-size:12px">🗑 建议删除原因：${esc(c.delete_reason)}</div>` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn primary sm" onclick="syncFocusMechanical({oid:${c.oid}}, true)">🎯 Mechanical 高亮定位</button>
+        <button class="btn sm" onclick="flipContact(${c.oid})">⇄ 翻转 Contact/Target</button>
+        <button class="btn warn sm" onclick="toggleSuppress(${c.oid}, ${c.suppressed?'false':'true'})">${c.suppressed?'▶ 恢复':'⏸ 抑制'}</button>
+        <button class="btn danger sm" onclick="deleteContact(${c.oid}, ${JSON.stringify(c.name)})">🗑 删除</button>
+        ${BODY_FILTER ? `<button class="btn sm" onclick="returnToBodyOverview()">← 返回「${esc(BODY_FILTER.name)}」全景</button>` : ''}
+      </div>`;
+  }else{
+    const b = SELECTED.item;
+    titleEl.innerHTML = `孤立/脱离体：<code>${esc(b.name)}</code>`;
+    bodyEl.innerHTML = `
+      <div class="insp-grid">
+        <div class="insp-box shell"><div class="k">孤立/脱离体（橙色）</div><div class="v">${_renderClickableBodies([b.name], b.name)}</div></div>
+        <div class="insp-box neighbor"><div class="k">最近邻主体（青色 · 距 ${b.nearest_gap_mm!=null?b.nearest_gap_mm+' mm':'—'}）</div><div class="v">${_renderClickableBodies(b.nearest_body ? [b.nearest_body] : [], b.nearest_body||'—')}</div></div>
+      </div>
+      <button class="btn primary sm" onclick="syncFocusMechanical({body_oid:${b.oid||'null'}, body_name:${JSON.stringify(b.name)}}, true)">🎯 在 Mechanical 中选中该体</button>`;
+  }
+}
+
+async function syncFocusMechanical(payload, showToast){
+  try{
+    const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'focus_contact', payload})});
+    if(showToast){
+      if(r && r.ok) toast('已在 Mechanical 中高亮定位：' + (r.name || ''));
+      else toast('定位失败：' + ((r && r.error) || ''));
+    }
+  }catch(e){}
+}
+
+async function createMissingContact(kind, idx){
+  let srcIds = [], tgtIds = [], label = '';
+  if(kind === 'shell'){
+    const it = (CONN_DATA.shell_edge_gaps || [])[idx];
+    if(!it) return;
+    srcIds = it.edge_ids || []; tgtIds = it.neighbor_face_ids || [];
+    label = `${it.shell_name}(${it.side}) ↔ ${it.neighbor_body}`;
+  }else{
+    const it = (CONN_DATA.missing_contacts || [])[idx];
+    if(!it) return;
+    srcIds = it.face_ids_a || []; tgtIds = it.face_ids_b || [];
+    label = `${it.body_a} ↔ ${it.body_b}`;
+  }
+  if(!srcIds.length || !tgtIds.length){ toast('缺少有效几何面/边 ID，请在 Mechanical 手动选面创建'); return; }
+  const r = await runOpAsync('modify_contacts', {action:'create_contact', src_ids: srcIds, tgt_ids: tgtIds, contact_type:'Bonded'},
+    `正在 Mechanical「MeshKit_补建接触」中创建接触：${label}…`);
+  if(r && r.ok){
+    toast(r.merged
+      ? `已自动并入同面已有接触：${r.name || label}（合并后 ${r.src_count} 边/面 ↔ ${r.tgt_count} 面）`
+      : `已补建接触：${r.name || label}（状态：${r.state || 'ok'}）`, 4500);
+    analyzeContacts();
+  }else{
+    toast('补建失败：' + ((r && r.error) || ''));
+    renderAll();
+  }
+}
+
+async function toggleSuppress(oid, doSuppress){
+  const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'modify_contacts', payload:{action: doSuppress?'suppress':'unsuppress', oids:[oid]}})});
+  if(r && r.ok){ toast(doSuppress?'已抑制':'已恢复'); analyzeContacts(); }
+  else toast('操作失败：' + ((r && r.error) || ''));
+}
+async function flipContact(oid){
+  const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'modify_contacts', payload:{action:'flip', oids:[oid]}})});
+  if(r && r.ok){ toast('已翻转 Contact/Target'); analyzeContacts(); }
+  else toast('翻转失败：' + ((r && r.error) || ''));
+}
+async function changeType(oid, newType){
+  const payload = {action:'set_type', oids:[oid], contact_type: newType};
+  if(newType === 'Frictional'){
+    const f = prompt('请输入摩擦系数（默认 0.2）：', '0.2');
+    if(f === null){ renderAll(); return; }
+    payload.friction = parseFloat(f) || 0.2;
+  }
+  const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'modify_contacts', payload})});
+  if(r && r.ok){ toast('接触类型已改为 ' + newType); analyzeContacts(); }
+  else{ toast('修改失败：' + ((r && r.error) || '')); renderAll(); }
+}
+async function deleteContact(oid, name){
+  if(!confirm(`确认直接删除接触「${name}」？`)) return;
+  const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'modify_contacts', payload:{action:'delete', oids:[oid]}})});
+  if(r && r.ok){
+    if(SELECTED && SELECTED.kind==='contact' && SELECTED.item.oid===oid) SELECTED = null;
+    toast('已删除：' + name); analyzeContacts();
+  }else toast('删除失败：' + ((r && r.error) || ''));
+}
+async function groupAction(goid, act, gname){
+  if(act === 'delete_group' && !confirm(`确认直接删除整个接触组「${gname}」及其下全部接触？（0.1 秒完成）`)) return;
+  const r = await runOpAsync('modify_contacts', {action: act, group_oid: goid}, `正在执行 ${gname}…`);
+  if(r && r.ok){
+    toast(act==='delete_group' ? `已整组删除：${gname}` : (act==='suppress_group' ? `已整组抑制：${gname}` : `已整组恢复：${gname}`));
+    analyzeContacts();
+  }else{ toast('操作失败：' + ((r && r.error) || '')); renderAll(); }
+}
+async function batchDelete(kind){
+  if(!CONN_DATA) return;
+  const oids = kind === 'suggest'
+    ? (CONN_DATA.delete_suggest_oids || [])
+    : (kind === 'dup' ? (CONN_DATA.duplicate_oids || []) : (CONN_DATA.broken_oids || []));
+  if(!oids.length) return;
+  const label = kind === 'suggest'
+    ? `直接删除全部 ${oids.length} 条「建议删除」项（含隔空误粘连、残缺边接触、T型壳面-面误连、重复与问号）`
+    : (kind === 'dup'
+        ? `直接删除全部 ${oids.length} 条重复接触（整组冗余自动秒删）`
+        : `直接删除全部 ${oids.length} 条问号失效接触`);
+  if(!confirm(`确认${label}？`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'delete', oids}, `正在批量删除 ${oids.length} 条接触（打包高速删除）…`);
+  if(r && r.ok){
+    const fg = (r.folded_groups && r.folded_groups.length) ? `（已整组秒删：${r.folded_groups.join('、')}）` : '';
+    toast(`${r.cancelled?'已停止，':'已完成：'}删除 ${r.done}/${r.total} 条接触${fg}`, 5000);
+    analyzeContacts();
+  }else{ toast('批量删除失败：' + ((r && r.error) || '')); renderAll(); }
+}
+
+async function mergeSplitContacts(){
+  const mgs = (CONN_DATA && CONN_DATA.mergeable_groups) || [];
+  if(!mgs.length){ toast('当前没有同面拆分接触'); return; }
+  const desc = mgs.slice(0, 5).map(g => `${g.body_a} ↔ ${g.body_b}（${g.counts.join('+')} → 1条）`).join('\n');
+  if(!confirm(`确认将以下 ${mgs.length} 组贴合到同一目标面的拆分接触合并为 1 条完整接触？\n\n${desc}`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'merge_split_contacts', groups: mgs.map(g => g.oids)},
+    `正在合并 ${mgs.length} 组同面拆分接触…`);
+  if(r && r.ok){
+    toast(`已合并 ${r.merged_groups} 组拆分接触（清理 ${r.deleted_count} 条冗余碎片）`, 4500);
+    analyzeContacts();
+  }else{
+    toast('合并失败：' + ((r && r.error) || ''));
+    renderAll();
+  }
+}
+
+async function groupDeleteInMech(){
+  if(!CONN_DATA) return;
+  const oids = CONN_DATA.delete_suggest_oids || [];
+  if(!oids.length){ toast('当前没有待删除建议项'); return; }
+  if(!confirm(`将这 ${oids.length} 条「建议删除」接触在 Mechanical 模型树里自动归入「MeshKit_待删除」子文件夹，方便您在树中复核后右键整删？`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'group_for_delete', oids, folder_name:'MeshKit_待删除'}, `正在 Mechanical 中归入「MeshKit_待删除」组（${oids.length} 条）…`);
+  if(r && r.ok){
+    const fl = (r.folders && r.folders.length) ? '：' + r.folders.join('、') : '';
+    toast(`已在 Mechanical 归入待删分组${fl}`, 5000);
+    analyzeContacts();
+  }else{ toast('归组失败：' + ((r && r.error) || '')); renderAll(); }
+}
+async function batchSuppress(kind){
+  if(!CONN_DATA) return;
+  const oids = kind === 'large_gap' ? (CONN_DATA.large_gap_oids || []) : [];
+  if(!oids.length) return;
+  if(!confirm(`确认抑制全部 ${oids.length} 条隔空误粘连接触（面间距 > 阈值）？`)) return;
+  const r = await runOpAsync('modify_contacts', {action:'suppress', oids}, `正在批量抑制 ${oids.length} 条隔空误连接触…`);
+  if(r && r.ok){ toast(`${r.cancelled?'已停止，':'已完成：'}抑制 ${r.done}/${r.total} 条`, 4500); analyzeContacts(); }
+  else{ toast('批量抑制失败：' + ((r && r.error) || '')); renderAll(); }
+}
+async function renameByDef(){
+  if(!confirm('将所有有效接触按定义重命名（如 Bonded - 体A To 体B）？')) return;
+  const r = await runOpAsync('modify_contacts', {action:'rename_by_def'}, '正在按定义批量重命名…');
+  if(r && r.ok){ toast(`已重命名 ${r.done}/${r.total} 条接触`); analyzeContacts(); }
+  else{ toast('重命名失败：' + ((r && r.error) || '')); renderAll(); }
+}
+async function setGroupTol(goid){
+  const v = parseFloat(($('gt_' + goid) && $('gt_' + goid).value) || '2.0');
+  if(!(v > 0)){ toast('容差须大于 0'); return; }
+  const r = await api('/api/op', {method:'POST', body: JSON.stringify({op:'modify_contacts', payload:{action:'set_group_tol', group_oid: goid, tolerance_mm: v}})});
+  if(r && r.ok){ toast(`接触组「${r.name}」容差已设为 ${v} mm`); analyzeContacts(); }
+  else toast('修改容差失败：' + ((r && r.error) || ''));
+}
+
+/* ==================== 启动 ==================== */
+(async function init(){
+  await scanAll(false);
+  setInterval(checkPing, 15000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,605 @@
+{
+ "profiles": [
+  {
+   "name": "集装箱-标准(含储罐)",
+   "created": "2026-11-19 14:21:36",
+   "body_count": 286,
+   "y_range": [
+    3602.0,
+    6907.0
+   ],
+   "categories": [
+    {
+     "name": "垫板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "横梁",
+     "size": 35.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "底部横梁",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "窗框架",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "结构件",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "百叶窗框",
+     "size": 35.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "立柱",
+     "size": 25.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "板",
+     "size": 25.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "两侧隔断支撑架",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "上梁",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "上下框架",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "侧支撑板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "大三角板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "侧封板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "电缆口框",
+     "size": 35.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "角件",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "薄垫板",
+     "size": 20.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "小三角支撑",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "纵梁",
+     "size": 35.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "顶部支撑梁",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "内隔断波纹板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "隔板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "薄板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "底板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "块体",
+     "size": 40.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "波纹板外壳",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "波纹墙",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "角柱",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "连接结构",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "侧板固定件",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "中间隔断板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "上_薄垫板",
+     "size": 30.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    }
+   ]
+  },
+  {
+   "name": "集装箱-按名字前缀(含储罐)",
+   "created": "2026-11-19 15:29:51",
+   "body_count": 290,
+   "y_range": [
+    3602.0,
+    6907.0
+   ],
+   "categories": [
+    {
+     "name": "垫板",
+     "size": 40.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "底部横梁",
+     "size": 7.1,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "窗框架",
+     "size": 9.6,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "顶部支撑梁",
+     "size": 7.5,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "两侧隔断支撑架",
+     "size": 11.7,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "侧封板",
+     "size": 8.6,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "上梁",
+     "size": 7.8,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "侧支撑板",
+     "size": 3.2,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "大三角板",
+     "size": 18.1,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "角件",
+     "size": 40.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "小三角支撑",
+     "size": 27.5,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "上下框架",
+     "size": 14.6,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "内隔断波纹板",
+     "size": 37.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "角柱",
+     "size": 8.8,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "薄板",
+     "size": 7.5,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "波纹板外壳",
+     "size": 40.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "底板",
+     "size": 10.0,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "连接结构",
+     "size": 10.9,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "中间隔断板",
+     "size": 7.5,
+     "method": "Sweep",
+     "count": 0,
+     "samples": []
+    },
+    {
+     "name": "上_薄垫板",
+     "size": 25.0,
+     "method": "Automatic",
+     "count": 0,
+     "samples": []
+    }
+   ]
+  },
+  {
+   "name": "10尺双层包钢储罐集装箱(太电Z-up)",
+   "created": "2026-12-22 12:48:15",
+   "body_count": 164,
+   "y_range": [-2316.5, 597.5],
+   "categories": [
+    {
+     "name": "储罐内层PE壳体_18mm",
+     "size": 30,
+     "method": "Automatic",
+     "count": 2,
+     "samples": [
+      {"r1": 0.63521, "r2": 0.92072, "fill": 0.0558, "shell": false, "z": 0.7608},
+      {"r1": 0.63521, "r2": 0.92072, "fill": 0.0558, "shell": false, "z": 0.2392}
+     ]
+    },
+    {
+     "name": "储罐外层包钢壳体_5-12mm",
+     "size": 17,
+     "method": "Automatic",
+     "count": 2,
+     "samples": [
+      {"r1": 0.61531, "r2": 0.87056, "fill": 0.0194, "shell": false, "z": 0.7558},
+      {"r1": 0.61531, "r2": 0.87056, "fill": 0.0194, "shell": false, "z": 0.2442}
+     ]
+    },
+    {
+     "name": "集装箱角件_厚壁铸件",
+     "size": 15,
+     "method": "Automatic",
+     "count": 8,
+     "samples": [
+      {"r1": 0.70225, "r2": 0.91011, "fill": 0.4863, "shell": false, "z": 0.0108},
+      {"r1": 0.70225, "r2": 0.91011, "fill": 0.4863, "shell": false, "z": 0.9892}
+     ]
+    },
+    {
+     "name": "主骨架100方管梁柱_6mm",
+     "size": 13.9,
+     "method": "Automatic",
+     "count": 20,
+     "samples": [
+      {"r1": 0.08167, "r2": 0.08167, "fill": 0.2101, "shell": false, "z": 0.3504},
+      {"r1": 0.08167, "r2": 0.08167, "fill": 0.2101, "shell": false, "z": 0.6496},
+      {"r1": 0.07596, "r2": 0.07596, "fill": 0.2101, "shell": false, "z": 0.3847},
+      {"r1": 0.07596, "r2": 0.07596, "fill": 0.2101, "shell": false, "z": 0.6153},
+      {"r1": 0.03779, "r2": 0.03779, "fill": 0.2101, "shell": false, "z": 0.0163},
+      {"r1": 0.03779, "r2": 0.03779, "fill": 0.2101, "shell": false, "z": 0.9837},
+      {"r1": 0.03741, "r2": 0.03741, "fill": 0.2101, "shell": false, "z": 0.5},
+      {"r1": 0.12953, "r2": 0.12953, "fill": 0.2101, "shell": false, "z": 0.5}
+     ]
+    },
+    {
+     "name": "主骨架H型钢梁_7.5mm",
+     "size": 13.8,
+     "method": "Automatic",
+     "count": 5,
+     "samples": [
+      {"r1": 0.0473, "r2": 0.0473, "fill": 0.2159, "shell": false, "z": 0.0163},
+      {"r1": 0.0473, "r2": 0.0473, "fill": 0.2159, "shell": false, "z": 0.9837},
+      {"r1": 0.04307, "r2": 0.04307, "fill": 0.2091, "shell": false, "z": 0.5},
+      {"r1": 0.03741, "r2": 0.03741, "fill": 0.2013, "shell": false, "z": 0.5}
+     ]
+    },
+    {
+     "name": "主骨架矩形管与门楣_5-6mm",
+     "size": 20.6,
+     "method": "Automatic",
+     "count": 10,
+     "samples": [
+      {"r1": 0.06477, "r2": 0.12953, "fill": 0.2671, "shell": false, "z": 0.5},
+      {"r1": 0.03524, "r2": 0.04933, "fill": 0.2959, "shell": false, "z": 0.5},
+      {"r1": 0.02153, "r2": 0.04307, "fill": 0.3021, "shell": false, "z": 0.1364},
+      {"r1": 0.02153, "r2": 0.04307, "fill": 0.3021, "shell": false, "z": 0.2737},
+      {"r1": 0.02153, "r2": 0.04307, "fill": 0.3021, "shell": false, "z": 0.3847},
+      {"r1": 0.02153, "r2": 0.04307, "fill": 0.3021, "shell": false, "z": 0.6153},
+      {"r1": 0.02153, "r2": 0.04307, "fill": 0.3021, "shell": false, "z": 0.7263},
+      {"r1": 0.02153, "r2": 0.04307, "fill": 0.3021, "shell": false, "z": 0.8636}
+     ]
+    },
+    {
+     "name": "集装箱底板_5-8mm大平板",
+     "size": 30,
+     "method": "Sweep",
+     "count": 13,
+     "samples": [
+      {"r1": 0.00172, "r2": 0.83121, "fill": 0.991, "shell": false, "z": 0.5},
+      {"r1": 0.00237, "r2": 0.03974, "fill": 1.0, "shell": false, "z": 0.0},
+      {"r1": 0.00237, "r2": 0.03974, "fill": 1.0, "shell": false, "z": 0.9674},
+      {"r1": 0.00237, "r2": 0.03974, "fill": 1.0, "shell": false, "z": 0.0326},
+      {"r1": 0.00237, "r2": 0.03974, "fill": 1.0, "shell": false, "z": 1.0},
+      {"r1": 0.00359, "r2": 0.15709, "fill": 1.0, "shell": false, "z": 0.205},
+      {"r1": 0.00359, "r2": 0.15709, "fill": 1.0, "shell": false, "z": 0.795},
+      {"r1": 0.00359, "r2": 0.12276, "fill": 1.0, "shell": false, "z": 0.3292}
+     ]
+    },
+    {
+     "name": "电堆主支撑H型钢与端板_7-9mm",
+     "size": 23.3,
+     "method": "Automatic",
+     "count": 12,
+     "samples": [
+      {"r1": 0.02577, "r2": 0.06014, "fill": 0.2497, "shell": false, "z": 0.6067},
+      {"r1": 0.02577, "r2": 0.06014, "fill": 0.2497, "shell": false, "z": 0.3933},
+      {"r1": 0.12448, "r2": 0.29046, "fill": 0.2488, "shell": false, "z": 0.5},
+      {"r1": 0.03241, "r2": 0.04766, "fill": 0.2108, "shell": false, "z": 0.5},
+      {"r1": 0.07628, "r2": 0.11217, "fill": 0.2108, "shell": false, "z": 0.5},
+      {"r1": 0.14468, "r2": 0.21277, "fill": 0.2108, "shell": false, "z": 0.5},
+      {"r1": 0.07143, "r2": 1.0, "fill": 0.9423, "shell": false, "z": 0.5}
+     ]
+    },
+    {
+     "name": "顶部横撑合并梁_3-4mm",
+     "size": 18,
+     "method": "Automatic",
+     "count": 9,
+     "samples": [
+      {"r1": 0.02244, "r2": 0.05386, "fill": 0.0674, "shell": false, "z": 0.6833},
+      {"r1": 0.02244, "r2": 0.05386, "fill": 0.0676, "shell": false, "z": 0.3167},
+      {"r1": 0.03968, "r2": 0.12897, "fill": 0.0804, "shell": false, "z": 0.5004},
+      {"r1": 0.05028, "r2": 0.16342, "fill": 0.1046, "shell": false, "z": 0.8299},
+      {"r1": 0.05028, "r2": 0.16342, "fill": 0.1053, "shell": false, "z": 0.8298},
+      {"r1": 0.05028, "r2": 0.10057, "fill": 0.0757, "shell": false, "z": 0.8304},
+      {"r1": 0.05028, "r2": 0.10057, "fill": 0.0661, "shell": false, "z": 0.1699}
+     ]
+    },
+    {
+     "name": "储罐限位耳板与侧支架_6-7mm",
+     "size": 14,
+     "method": "Automatic",
+     "count": 20,
+     "samples": [
+      {"r1": 0.44444, "r2": 0.5, "fill": 0.1942, "shell": false, "z": 0.6746},
+      {"r1": 0.44444, "r2": 0.5, "fill": 0.1942, "shell": false, "z": 0.8805},
+      {"r1": 0.44444, "r2": 0.5, "fill": 0.1942, "shell": false, "z": 0.3254},
+      {"r1": 0.44444, "r2": 0.5, "fill": 0.1942, "shell": false, "z": 0.1195},
+      {"r1": 0.88889, "r2": 0.96296, "fill": 0.0918, "shell": false, "z": 0.2464},
+      {"r1": 0.88889, "r2": 0.96296, "fill": 0.0918, "shell": false, "z": 0.7536},
+      {"r1": 0.88889, "r2": 0.96296, "fill": 0.0918, "shell": false, "z": 0.0575},
+      {"r1": 0.88889, "r2": 0.96296, "fill": 0.0918, "shell": false, "z": 0.9425}
+     ]
+    },
+    {
+     "name": "储罐固定板与槽轨_4-6mm",
+     "size": 15,
+     "method": "Automatic",
+     "count": 8,
+     "samples": [
+      {"r1": 0.11408, "r2": 0.15416, "fill": 0.1037, "shell": false, "z": 0.7992},
+      {"r1": 0.11408, "r2": 0.15416, "fill": 0.1037, "shell": false, "z": 0.2008},
+      {"r1": 0.05889, "r2": 0.05944, "fill": 0.1432, "shell": false, "z": 0.2359},
+      {"r1": 0.05889, "r2": 0.05944, "fill": 0.1432, "shell": false, "z": 0.7641}
+     ]
+    },
+    {
+     "name": "限位三角加强筋_5-6mm小板",
+     "size": 12.5,
+     "method": "Sweep",
+     "count": 24,
+     "samples": [
+      {"r1": 0.07812, "r2": 0.71875, "fill": 0.483, "shell": false, "z": 0.6728},
+      {"r1": 0.07812, "r2": 0.71875, "fill": 0.483, "shell": false, "z": 0.8787},
+      {"r1": 0.07812, "r2": 0.71875, "fill": 0.483, "shell": false, "z": 0.3272},
+      {"r1": 0.07812, "r2": 0.71875, "fill": 0.483, "shell": false, "z": 0.1213},
+      {"r1": 0.03333, "r2": 0.8, "fill": 0.475, "shell": false, "z": 0.09},
+      {"r1": 0.03333, "r2": 0.8, "fill": 0.475, "shell": false, "z": 0.296},
+      {"r1": 0.03333, "r2": 0.8, "fill": 0.475, "shell": false, "z": 0.704},
+      {"r1": 0.03333, "r2": 0.8, "fill": 0.475, "shell": false, "z": 0.91}
+     ]
+    },
+    {
+     "name": "侧壁厚平板_5mm",
+     "size": 12.5,
+     "method": "Sweep",
+     "count": 3,
+     "samples": [
+      {"r1": 0.00558, "r2": 0.63804, "fill": 1.0, "shell": false, "z": 0.5},
+      {"r1": 0.00874, "r2": 0.55944, "fill": 0.5049, "shell": false, "z": 0.5},
+      {"r1": 0.0038, "r2": 0.43449, "fill": 0.6264, "shell": false, "z": 0.5}
+     ]
+    },
+    {
+     "name": "侧端盖与百叶门框_3mm钣金",
+     "size": 16.4,
+     "method": "Sweep",
+     "count": 14,
+     "samples": [
+      {"r1": 0.025, "r2": 0.965, "fill": 0.082, "shell": false, "z": 0.5},
+      {"r1": 0.02591, "r2": 0.35557, "fill": 0.1583, "shell": false, "z": 0.5002},
+      {"r1": 0.02054, "r2": 0.9209, "fill": 0.1599, "shell": false, "z": 0.2005},
+      {"r1": 0.02054, "r2": 0.9209, "fill": 0.1599, "shell": false, "z": 0.7995},
+      {"r1": 0.02054, "r2": 0.32871, "fill": 0.0805, "shell": false, "z": 0.2005},
+      {"r1": 0.02054, "r2": 0.32871, "fill": 0.0805, "shell": false, "z": 0.7995},
+      {"r1": 0.03521, "r2": 0.03521, "fill": 0.2163, "shell": false, "z": 0.5},
+      {"r1": 0.06533, "r2": 0.06533, "fill": 0.1407, "shell": false, "z": 0.7574}
+     ]
+    },
+    {
+     "name": "薄壁门框与密封板_1.5-2mm",
+     "size": 10,
+     "method": "Sweep",
+     "count": 14,
+     "samples": [
+      {"r1": 0.06396, "r2": 0.40383, "fill": 0.015, "shell": false, "z": 0.0265},
+      {"r1": 0.06396, "r2": 0.40383, "fill": 0.015, "shell": false, "z": 0.9735},
+      {"r1": 0.03569, "r2": 0.11935, "fill": 0.0944, "shell": false, "z": 0.9369},
+      {"r1": 0.03569, "r2": 0.11935, "fill": 0.0944, "shell": false, "z": 0.0631},
+      {"r1": 0.02185, "r2": 0.02502, "fill": 0.0976, "shell": false, "z": 0.5},
+      {"r1": 0.00726, "r2": 0.01598, "fill": 0.2056, "shell": false, "z": 0.5},
+      {"r1": 0.02689, "r2": 0.03079, "fill": 0.0976, "shell": false, "z": 0.2627},
+      {"r1": 0.02689, "r2": 0.03079, "fill": 0.0976, "shell": false, "z": 0.7373}
+     ]
+    }
+   ]
+  }
+ ]
+}

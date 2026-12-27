@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension version="1" minorversion="0" name="MeshKitBridge">
+  <author>MeshKit</author>
+  <description>MeshKit Auto-Bridge: automatically connects Mechanical to MeshKit AI on startup</description>
+  <guid shortid="MeshKitBridge">9b4e7c12-6d3a-4f88-a215-7e9c3d4b1a02</guid>
+  <script src="main.py" />
+
+  <interface context="Mechanical">
+    <callbacks>
+      <oninit>on_mech_init</oninit>
+    </callbacks>
+    <toolbar name="MeshKitBridge" caption="MeshKit">
+      <entry name="Reconnect">
+        <callbacks>
+          <onclick>on_click_connect</onclick>
+        </callbacks>
+      </entry>
+      <entry name="OpenWeb">
+        <callbacks>
+          <onclick>on_click_open_web</onclick>
+        </callbacks>
+      </entry>
+    </toolbar>
+  </interface>
+</extension>

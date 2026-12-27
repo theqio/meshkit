@@ -1,0 +1,1606 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MeshKit AI · 储罐 Fluent 流体域设置</title>
+<style>
+  :root{
+    --bg:#0f141a; --panel:#161d26; --panel2:#1c2430; --line:#27313f;
+    --fg:#e6edf3; --muted:#8b98a8; --accent:#2f81f7; --ok:#2ea043;
+    --warn:#d29922; --err:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:13.5px/1.5 "Microsoft YaHei",system-ui,-apple-system,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:10px 18px;min-height:54px;
+         background:#141b24;border-bottom:1px solid #27313f;flex-wrap:wrap;
+         position:sticky;top:0;z-index:20}
+  header h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.3px;color:#e6edf3;
+            white-space:nowrap;line-height:1.2;font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .mk-nav{display:inline-flex;align-items:center;gap:2px;background:#0b1017;
+          border:1px solid #27313f;border-radius:9px;padding:3px;flex-shrink:0}
+  .mk-nav a{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:6px;
+            font-size:13px;font-weight:500;line-height:1.2;color:#8b98a8;text-decoration:none;
+            white-space:nowrap;transition:background .15s,color .15s}
+  .mk-nav a:hover{color:#e6edf3;background:rgba(255,255,255,.05)}
+  .mk-nav a.active{background:#2f81f7;color:#fff;font-weight:600;box-shadow:0 1px 6px rgba(47,129,247,.35)}
+  .mk-nav .nav-step{display:inline-flex;align-items:center;justify-content:center;
+                    width:16px;height:16px;border-radius:50%;font-size:10.5px;font-weight:700;
+                    background:rgba(139,152,168,.18);color:inherit}
+  .mk-nav a.active .nav-step{background:rgba(255,255,255,.22);color:#fff}
+  .spacer{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#6b7280;margin-right:4px}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.warn{background:var(--warn)}
+  .pill{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .btn{background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+       padding:6px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:inherit;
+       transition:background .12s,border-color .12s;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+  .btn:hover{background:#243040;border-color:#3a4a60}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.primary:hover{background:#1f6feb}
+  .btn.ok{background:#238636;border-color:#2ea043;color:#fff;font-weight:600}
+  .btn.ok:hover{background:#2ea043}
+  .btn.sm{padding:3px 8px;font-size:11.5px}
+  .btn.danger{background:#5c1d22;border-color:#a83631;color:#ffd0d4}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;padding:14px 20px 30px;max-width:1880px;margin:0 auto;align-items:start}
+  @media (max-width:1180px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+  .col-right .card{padding:11px 13px;margin-bottom:10px}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;padding-bottom:9px;border-bottom:1px solid #202a36;flex-wrap:wrap}
+  .col-right .card-hd{margin-bottom:8px;padding-bottom:6px}
+  .card-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:#eef4fb}
+  .col-right .card-title{font-size:13.5px}
+  .step-no{width:23px;height:23px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}
+  .spec-tag{font-size:11px;padding:1px 7px;border-radius:999px;background:#16283f;border:1px solid #264870;color:#8cc4ff}
+  .muted{color:var(--muted);font-size:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media (max-width:720px){.grid2,.grid3,.grid4{grid-template-columns:1fr}}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:12.5px;color:#9eb0c4;display:flex;align-items:center;justify-content:space-between;gap:4px}
+  input[type=text],input[type=number],select,textarea{
+    background:#10161e;color:var(--fg);border:1px solid var(--line);border-radius:6px;
+    padding:7px 10px;font-size:13.5px;font-family:inherit;width:100%;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  input[readonly]{background:#0b1016;color:#8fa4b8;border-style:dashed;cursor:default}
+  input[disabled],select[disabled]{opacity:.48;cursor:not-allowed}
+  .chk-row{display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none}
+  .chk-row input[type=checkbox]{width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--accent)}
+  .seg{display:inline-flex;background:#0e141c;border:1px solid var(--line);border-radius:7px;padding:2px;gap:2px}
+  .seg button{background:transparent;border:none;color:var(--muted);padding:5px 11px;border-radius:5px;cursor:pointer;font-size:12.5px;font-family:inherit}
+  .seg button.active{background:var(--accent);color:#fff;font-weight:600}
+  .subcard{background:#121922;border:1px solid #222e3d;border-radius:8px;padding:12px 14px;margin-top:10px}
+  .subcard h3{margin:0 0 10px;font-size:13.5px;color:#b8d7f7;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+  .kpi{background:#111822;border:1px solid #222e3e;border-radius:7px;padding:6px 8px}
+  .kpi .k{font-size:10.5px;color:var(--muted)}
+  .kpi .v{font-size:14px;font-weight:700;color:#eef5fc;margin-top:1px;font-variant-numeric:tabular-nums}
+  .kpi .s{font-size:10.5px;color:#8cc4ff;margin-top:1px}
+  .check-item{padding:5px 8px;border-radius:6px;font-size:11.5px;margin-bottom:4px;line-height:1.4;border-left:3px solid #2f81f7;background:#131c28}
+  .check-item.ok{border-left-color:var(--ok);background:#122118;color:#a9efc0}
+  .check-item.warn{border-left-color:var(--warn);background:#251d10;color:#ffe0a3}
+  .check-item.info{border-left-color:var(--accent);background:#121e2e;color:#bfdfff}
+  .code-tabs{display:flex;gap:5px;margin-bottom:6px;align-items:center}
+  .code-tab{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:3px 8px;border-radius:6px;cursor:pointer;font-size:11.5px}
+  .code-tab.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  pre.code-box{margin:0;background:#0a0f15;border:1px solid #222e3e;border-radius:8px;padding:8px 10px;
+               font:11.5px/1.45 Consolas,"JetBrains Mono",monospace;color:#d6e4f2;
+               max-height:280px;overflow:auto;white-space:pre;tab-size:2}
+  .sticky-col{position:sticky;top:62px}
+  .tag-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+  .ztag{padding:2px 8px;border-radius:5px;background:#1a2433;border:1px solid #2a394e;font-size:11.5px;color:#c7d8ea;font-family:Consolas,monospace}
+  .mini-tbl{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}
+  .mini-tbl th,.mini-tbl td{padding:5px 6px;border-bottom:1px solid #202a37;text-align:left}
+  .mini-tbl th{color:var(--muted);font-weight:600}
+  .preset-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-bottom:1px solid #1f2936;font-size:12px}
+  .preset-row:last-child{border-bottom:none}
+  .guide-box{background:#101925;border:1px solid #21344d;border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.6;color:#c9dcf0;margin-top:8px}
+  .path-bar{display:flex;align-items:center;gap:6px;margin-top:6px;background:#0b1017;border:1px solid #222e3e;border-radius:6px;padding:5px 8px;font-family:Consolas,monospace;font-size:11.5px;color:#8cc4ff;overflow:hidden}
+  .path-bar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .step-bar{margin-top:10px;padding:7px 10px;border-radius:6px;font-size:12px;line-height:1.45;border-left:3px solid #2f81f7;background:#121b27;color:#c7dbf0}
+  .step-bar.ok{border-left-color:var(--ok);background:#112318;color:#a9efc0}
+  .step-bar.err{border-left-color:var(--err);background:#281417;color:#ffb4b8}
+  .step-bar.run{border-left-color:var(--accent);background:#121f31;color:#9fd2ff}
+  .step-bar details{margin-top:4px}
+  .step-bar summary{cursor:pointer;font-size:11.5px;color:var(--muted)}
+  .step-bar pre{margin:4px 0 0;padding:6px 8px;background:#0a0f15;border:1px solid #222e3e;border-radius:5px;font:11px/1.45 Consolas,monospace;color:#cfe0f2;overflow:auto;max-height:140px;white-space:pre-wrap}
+  #toast{position:fixed;right:20px;bottom:20px;background:#1f6feb;color:#fff;padding:9px 15px;
+         border-radius:8px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.45);
+         opacity:0;pointer-events:none;transition:opacity .2s;z-index:999}
+  #toast.show{opacity:1}
+</style>
+<link rel="stylesheet" href="/static/meshkit-theme.css?v=macos3">
+<script src="/static/mk-icons.js?v=3" defer></script>
+<script src="/static/ai-bridge.js?v=macos2" defer></script>
+<script src="/static/ai-float.js?v=4" defer></script>
+</head>
+<body>
+
+<header>
+  <h1>MeshKit AI</h1>
+  <nav class="mk-nav" aria-label="模块切换">
+    <a href="/scdm"><span class="nav-step">1</span>模型体检</a>
+    <a href="/organize"><span class="nav-step">2</span>重命名分组</a>
+    <a href="/contacts"><span class="nav-step">3</span>接触关系</a>
+    <a href="/"><span class="nav-step">4</span>网格划分</a>
+    <a href="/solve"><span class="nav-step">5</span>求解监控</a>
+    <a href="/fluent" class="active"><span class="nav-step">6</span>Fluent 设置</a>
+    <a href="/report"><span class="nav-step">7</span>截图报告</a>
+  </nav>
+  <span class="pill" id="fluentEnvPill"><span class="dot" id="fluentDot"></span><span id="fluentEnvTxt">检测 Fluent 桥接…</span></span>
+  <span class="pill" id="mechEnvPill"><span class="dot" id="mechDot"></span><span id="mechEnvTxt">Mechanical…</span></span>
+  <span class="spacer"></span>
+  <button class="btn" onclick="syncFromFluent()" title="从已桥接的 Fluent 实时读取流体域与进出口边界名">从 Fluent 读取区域</button>
+  <button class="btn" onclick="syncFromMech()" title="从 Mechanical 读取当前模型的流体域名与 SpaceClaim Named Selections">从 Mechanical 同步</button>
+  <button class="btn" onclick="resetSpecDefaults()" title="恢复《6.1 计算设置》规范全部默认参数">恢复 6.1 默认</button>
+  <button class="btn ok" id="btnApplyLiveTop" onclick="applyToFluent('all')">⚡ 一键应用到 Fluent</button>
+  <span class="pill" id="verTag">v—</span>
+</header>
+
+<main>
+  <!-- 左侧：6.1 规范全流程配置区 -->
+  <div class="col-left">
+
+    <!-- ① 网格检查 & General 总体设置（含重力） -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">1</span>General 总体设置与重力（Gravity）</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <span class="spec-tag">规范 6.1-(1)(2)(5)</span>
+          <button type="button" class="btn ok sm step-apply-btn" onclick="applyToFluent('step1_general', 'st_step1_general')">⚡ 应用第 1 步</button>
+        </div>
+      </div>
+      <div class="grid4">
+        <div class="field">
+          <label>工况文件前缀（Case Name）</label>
+          <input type="text" id="f_case_name" value="tank_v5_v4" oninput="onFormChange()">
+        </div>
+        <div class="field">
+          <label>求解器类型（Solver Type）</label>
+          <select id="f_solver_type" onchange="updateSolverLocks();onFormChange()">
+            <option value="pressure-based" selected>压力基（Pressure-Based）</option>
+            <option value="density-based">密度基（Density-Based）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>速度格式（Velocity Formulation）</label>
+          <select id="f_vel_form" onchange="onFormChange()">
+            <option value="absolute" selected>绝对速度（Absolute）</option>
+            <option value="relative">相对速度（Relative）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>时间属性（Time）</label>
+          <div class="seg" style="width:100%">
+            <button type="button" id="btnSteady" class="active" style="flex:1" onclick="setTimeMode('steady')">稳态 Steady</button>
+            <button type="button" id="btnTransient" style="flex:1" onclick="setTimeMode('transient')">瞬态 Transient</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:18px;margin-top:10px;flex-wrap:wrap">
+        <label class="chk-row">
+          <input type="checkbox" id="f_mesh_check" checked onchange="onFormChange()">
+          <span>网格质量检查（<code>/mesh/check</code>，确认无负体积）</span>
+        </label>
+        <label class="chk-row">
+          <input type="checkbox" id="f_scale_info" checked onchange="onFormChange()">
+          <span>检查 Scale 尺度（<code>/mesh/scale-info</code>）</span>
+        </label>
+      </div>
+
+      <div class="subcard">
+        <h3>
+          <label class="chk-row" style="color:#ffd98a;font-weight:700">
+            <input type="checkbox" id="f_grav_on" checked onchange="onGravityToggle()">
+            <span>开启重力项（Gravity）</span>
+          </label>
+          <div class="seg" id="gravAxisSeg">
+            <button type="button" data-ax="-Y" class="active" onclick="setGravityAxis('-Y')">-Y</button>
+            <button type="button" data-ax="-Z" onclick="setGravityAxis('-Z')">-Z</button>
+            <button type="button" data-ax="-X" onclick="setGravityAxis('-X')">-X</button>
+            <button type="button" data-ax="+Y" onclick="setGravityAxis('+Y')">+Y</button>
+            <button type="button" data-ax="+Z" onclick="setGravityAxis('+Z')">+Z</button>
+            <button type="button" data-ax="custom" onclick="setGravityAxis('custom')">自定义</button>
+          </div>
+        </h3>
+        <div class="grid3">
+          <div class="field"><label>gx (m/s²)</label><input type="number" id="f_gx" step="0.01" value="0" oninput="onGravityCustom()"></div>
+          <div class="field"><label>gy (m/s²)</label><input type="number" id="f_gy" step="0.01" value="-9.81" oninput="onGravityCustom()"></div>
+          <div class="field"><label>gz (m/s²)</label><input type="number" id="f_gz" step="0.01" value="0" oninput="onGravityCustom()"></div>
+        </div>
+        <div class="grid3" style="margin-top:8px;align-items:end">
+          <div class="field">
+            <label>操作压力 Operating Pressure (Pa)</label>
+            <input type="number" id="f_op_press" step="100" value="101325" oninput="onFormChange()">
+          </div>
+          <div class="field">
+            <label class="chk-row" style="color:#a9efc0">
+              <input type="checkbox" id="f_op_dens_on" checked onchange="onFormChange()">
+              <span>勾选参考密度（Operating Density）</span>
+            </label>
+            <input type="number" id="f_op_dens" step="1" value="0" oninput="onFormChange()">
+          </div>
+          <div class="muted" style="font-size:11.5px;line-height:1.4;padding-bottom:3px">
+            <b style="color:#7ee2a8">规范 6.1-(5)</b>：启动重力项时，必须勾选参考密度并设置为 <b>0</b>。
+          </div>
+        </div>
+      </div>
+      <div class="step-bar" id="st_step1_general" hidden></div>
+    </section>
+
+    <!-- ② Materials：先在 Fluid 中添加 V5+、V4+ 组分 -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">2</span>Materials 添加流体组分（Fluid：V5+ / V4+）</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="btn sm" onclick="copyV5ToV4()" title="按规范 6.1-(4) 使 V4+ 与 V5+ 参数保持一致">同步 V5+ 参数到 V4+</button>
+          <span class="spec-tag">规范 6.1-(4)</span>
+          <button type="button" class="btn ok sm step-apply-btn" onclick="applyToFluent('step2_materials', 'st_step2_materials')">⚡ 应用第 2 步</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="subcard" style="margin-top:0">
+          <h3><span>组分 1：V5+（五价钒正极液）</span><span class="muted">Fluid 流体组分 · 主追踪</span></h3>
+          <div class="grid2">
+            <div class="field"><label>材料名</label><input type="text" id="f_v5_name" value="v5+" oninput="onFormChange()"></div>
+            <div class="field"><label>摩尔质量 (g/mol)</label><input type="number" id="f_v5_mw" step="0.1" value="157" oninput="onFormChange()"></div>
+            <div class="field"><label>密度 ρ (kg/m³)</label><input type="number" id="f_v5_rho" step="1" value="1350" oninput="onFormChange()"></div>
+            <div class="field"><label>动力粘度 μ (Pa·s)</label><input type="number" id="f_v5_mu" step="0.0001" value="0.0044" oninput="onFormChange()"></div>
+          </div>
+        </div>
+        <div class="subcard" style="margin-top:0">
+          <h3><span>组分 2：V4+（四价钒正极液）</span><span class="muted">Fluid 流体组分 · 基体 (1 - Y<sub>V5+</sub>)</span></h3>
+          <div class="grid2">
+            <div class="field"><label>材料名</label><input type="text" id="f_v4_name" value="v4+" oninput="onFormChange()"></div>
+            <div class="field"><label>摩尔质量 (g/mol)</label><input type="number" id="f_v4_mw" step="0.1" value="157" oninput="onFormChange()"></div>
+            <div class="field"><label>密度 ρ (kg/m³)</label><input type="number" id="f_v4_rho" step="1" value="1350" oninput="onFormChange()"></div>
+            <div class="field"><label>动力粘度 μ (Pa·s)</label><input type="number" id="f_v4_mu" step="0.0001" value="0.0044" oninput="onFormChange()"></div>
+          </div>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:8px;font-size:11.5px">
+        先在 Fluent 的 <code>Materials → Fluid</code> 中导入 <code>v5+</code> 和 <code>v4+</code> 两种流体组分，第 3 步开启 Species Transport 后再组合为混合物。
+      </div>
+      <div class="step-bar" id="st_step2_materials" hidden></div>
+    </section>
+
+    <!-- ③ Models & Mixture：湍流模型 + Species Transport + 混合物设置 -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">3</span>Models 模型与混合物设置（Viscous + Species + Mixture）</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <span class="spec-tag">规范 6.1-(3)(4)</span>
+          <button type="button" class="btn ok sm step-apply-btn" onclick="applyToFluent('step3_models', 'st_step3_models')">⚡ 应用第 3 步</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label>湍流模型（Viscous Model）</label>
+          <select id="f_viscous" onchange="onViscousChange()">
+            <option value="kw-sst" selected>k-ω SST（推荐：高低速共存储罐）</option>
+            <option value="ke-standard">标准 k-ε（Standard k-ε，要求 y+ &gt; 30）</option>
+            <option value="ke-realizable">Realizable k-ε</option>
+            <option value="ke-rng">RNG k-ε</option>
+            <option value="laminar">Laminar（层流）</option>
+          </select>
+        </div>
+        <div class="field" id="wallFnField">
+          <label>k-ε 近壁面处理（Near-Wall Treatment）</label>
+          <select id="f_ke_wall" onchange="onFormChange()">
+            <option value="scalable-wall-functions" selected>Scalable Wall Functions（推荐兼容低速罐壁）</option>
+            <option value="enhanced-wall-treatment">Enhanced Wall Treatment</option>
+            <option value="standard-wall-fn">Standard Wall Functions</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:18px;margin-top:10px;flex-wrap:wrap">
+        <label class="chk-row">
+          <input type="checkbox" id="f_species_on" checked onchange="onFormChange()">
+          <span><b>开启组分输运（Species Transport）</b></span>
+        </label>
+        <label class="chk-row">
+          <input type="checkbox" id="f_inlet_diff" checked onchange="onFormChange()">
+          <span>入口扩散（Inlet Diffusion）</span>
+        </label>
+        <label class="chk-row">
+          <input type="checkbox" id="f_energy_on" onchange="onFormChange()">
+          <span class="muted">能量方程（规范 6.1-(3) 忽略温度影响，默认关闭）</span>
+        </label>
+      </div>
+      <div class="subcard">
+        <h3><span>混合物设置（Mixture）</span><span class="muted">开启 Species Transport 后自动绑定 V5+ / V4+ 混合物</span></h3>
+        <div class="grid4">
+          <div class="field"><label>混合物名称</label><input type="text" id="f_mix_name" value="v5-v4-mixture" oninput="onFormChange()"></div>
+          <div class="field">
+            <label>密度混合法</label>
+            <select id="f_mix_rho_law" onchange="onFormChange()">
+              <option value="volume-weighted-mixing-law" selected>体积平均混合法</option>
+              <option value="mass-weighted-mixing-law">质量平均混合法</option>
+              <option value="constant">常密度</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>粘度混合法</label>
+            <select id="f_mix_mu_law" onchange="onFormChange()">
+              <option value="mass-weighted-mixing-law" selected>质量平均混合法</option>
+              <option value="constant">常粘度</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>扩散系数 (m²/s)</label>
+            <input type="text" id="f_mix_diff" value="1e-9" oninput="onFormChange()">
+          </div>
+        </div>
+      </div>
+      <div class="step-bar" id="st_step3_models" hidden></div>
+    </section>
+
+    <!-- ④ Cell Zone & Boundary Conditions -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">4</span>Cell Zone 与边界条件（进口速率 / 质量流量 &amp; 出口）</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="chk-row" style="font-size:11.5px;color:#9eb0c4" title="默认每次同步/应用自动按当前 Fluent 网格重测体积和进出口直径；仅离线或非圆截面异形口需手填时勾选">
+            <input type="checkbox" id="f_manual_geo" onchange="updateGeoLocks();onFormChange()">
+            <span>手动覆盖尺寸</span>
+          </label>
+          <span class="spec-tag">规范 6.1-(5)</span>
+          <button type="button" class="btn ok sm step-apply-btn" onclick="applyToFluent('step4_zones', 'st_step4_zones')">⚡ 应用第 4 步</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label>流体域 Cell Zone 名称</label>
+          <input type="text" id="f_fluid_zone" value="fluid_domain" oninput="onFormChange()">
+        </div>
+        <div class="field" title="由当前 Fluent 网格自动测算，换不同尺寸模型时自动更新">
+          <label><span>储罐流体体积 (m³)</span><span class="muted geo-lock-tag">按当前模型自动测算 🔒</span></label>
+          <input type="number" id="f_tank_vol" step="0.01" value="15.23" readonly tabindex="-1" oninput="onFormChange()">
+        </div>
+      </div>
+
+      <div class="grid2" style="margin-top:8px">
+        <div class="subcard" style="margin-top:0">
+          <h3><span>进口边界（Inlet）</span><span class="muted" id="inletCalcBadge">0.635 m/s</span></h3>
+          <div class="grid2">
+            <div class="field"><label>边界名称</label><input type="text" id="f_in_name" value="inlet" oninput="onFormChange()"></div>
+            <div class="field">
+              <label>边界类型</label>
+              <select id="f_in_bctype" onchange="onFormChange()">
+                <option value="velocity-inlet" selected>速度进口 (velocity-inlet)</option>
+                <option value="mass-flow-inlet">质量流量进口 (mass-flow-inlet)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>输入驱动方式</label>
+              <select id="f_in_mode" onchange="onInletModeChange()">
+                <option value="flow_rate" selected>按体积流量 Q (m³/h) 换算</option>
+                <option value="velocity">直接输入流速 (m/s)</option>
+                <option value="mass_flow">直接输入质量流量 (kg/s)</option>
+              </select>
+            </div>
+            <div class="field" title="由当前 Fluent 网格截面积自动换算，换不同尺寸模型时自动更新；仅用于流量换算流速及湍流入口水力直径"><label><span>入口水力直径 (mm)</span><span class="muted geo-lock-tag">按当前模型自动测算 🔒</span></label><input type="number" id="f_in_dia" step="0.01" value="141.94" readonly tabindex="-1" oninput="onFormChange()"></div>
+            <div class="field"><label>体积流量 Q (m³/h)</label><input type="number" id="f_in_q" step="1" value="36" oninput="onFormChange()"></div>
+            <div class="field"><label>进口速率 (m/s)</label><input type="number" id="f_in_vel" step="0.01" value="0.6347" oninput="onFormChange()"></div>
+            <div class="field"><label>质量流量 (kg/s)</label><input type="number" id="f_in_mdot" step="0.1" value="13.5" oninput="onFormChange()"></div>
+            <div class="field"><label>湍流强度 (%)</label><input type="number" id="f_in_ti" step="0.5" value="5" oninput="onFormChange()"></div>
+          </div>
+          <div class="field" style="margin-top:8px">
+            <label><span>进口 V5+ 质量分数（0~1）</span><span class="muted" id="inV4Hint">V4+ = 0.00</span></label>
+            <input type="number" id="f_in_v5" step="0.05" min="0" max="1" value="1.0" oninput="onFormChange()">
+          </div>
+        </div>
+
+        <div class="subcard" style="margin-top:0">
+          <h3><span>出口边界（Outlet）</span><span class="muted" id="outletCalcBadge">1.93 m/s</span></h3>
+          <div class="grid2">
+            <div class="field"><label>边界名称</label><input type="text" id="f_out_name" value="outlet" oninput="onFormChange()"></div>
+            <div class="field">
+              <label>边界类型</label>
+              <select id="f_out_bctype" onchange="onOutletTypeChange()">
+                <option value="pressure-outlet" selected>压力出口 (pressure-outlet)</option>
+                <option value="outflow">自由流出 (outflow)</option>
+              </select>
+            </div>
+            <div class="field"><label>表压 Gauge Pressure (Pa)</label><input type="number" id="f_out_p" step="10" value="0" oninput="onFormChange()"></div>
+            <div class="field" title="由当前 Fluent 网格截面积自动换算，换不同尺寸模型时自动更新；仅用于回流湍流水力直径"><label><span>出口水力直径 (mm)</span><span class="muted geo-lock-tag">按当前模型自动测算 🔒</span></label><input type="number" id="f_out_dia" step="0.01" value="81.29" readonly tabindex="-1" oninput="onFormChange()"></div>
+            <div class="field"><label>回流湍流强度 (%)</label><input type="number" id="f_out_ti" step="0.5" value="5" oninput="onFormChange()"></div>
+            <div class="field"><label>回流 V5+ 质量分数</label><input type="number" id="f_out_v5" step="0.05" min="0" max="1" value="0.0" oninput="onFormChange()"></div>
+          </div>
+          <div style="margin-top:10px">
+            <div class="muted" style="font-size:11.5px">已同步壁面分组（默认无滑移静止壁面）：</div>
+            <div class="tag-list" id="wallTags"></div>
+          </div>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:8px;font-size:11.5px">
+        注：储罐体积与进出口水力直径默认随当前 Fluent 模型网格自动测算更新（换不同尺寸模型时无需手改，点击「读取 Fluent 区域」或「⚡ 应用第 4 步」均会自动重测并联动更新流速）。
+      </div>
+      <div class="step-bar" id="st_step4_zones" hidden></div>
+    </section>
+
+    <!-- ⑤ 监测设置：进出口平衡监测 + 全域等分监测点/线/截面（先监测） -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">5</span>监测设置（进出口平衡 · 全域点/线 · 关键与死区截面）</div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <span class="spec-tag">规范 6.1-(8)</span>
+          <button type="button" class="btn ok sm step-apply-btn" onclick="applyToFluent('step5_monitors', 'st_step5_monitors')">⚡ 应用第 5 步（监测）</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">
+        <label class="chk-row"><input type="checkbox" id="m_io_v5" checked onchange="onFormChange()"><span><b>进出口 V5+ 占比对比</b>（同图判平衡）</span></label>
+        <label class="chk-row"><input type="checkbox" id="m_io_p" checked onchange="onFormChange()"><span><b>进出口压强对比</b>（同图判压差平衡）</span></label>
+        <label class="chk-row"><input type="checkbox" id="m_mass" checked onchange="onFormChange()"><span>进出口质量流量守恒</span></label>
+        <label class="chk-row"><input type="checkbox" id="m_v5_avg" onchange="onFormChange()"><span class="muted">可选：罐内 V5+ 体积平均</span></label>
+        <label class="chk-row"><input type="checkbox" id="m_v5_min" onchange="onFormChange()"><span class="muted">可选：罐内 V5+ 最低浓度（死区）</span></label>
+      </div>
+
+      <div class="subcard" style="margin-top:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <span style="font-size:12.5px;color:#b8d7f7;font-weight:600">内部全域等分监测点 / 监测线（按当前模型三维空间从底到顶均匀覆盖）</span>
+          <span class="muted" id="bboxHintTxt" style="font-size:11.5px">流体域范围：待读取 Fluent 网格</span>
+        </div>
+        <div class="grid4" style="align-items:end">
+          <div class="field">
+            <label><span>监测点数量（0~30）</span>
+              <span style="display:inline-flex;gap:3px;flex-wrap:wrap">
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoPts(0)">0</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoPts(3)">3</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoPts(5)">5</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoPts(9)">9</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoPts(12)">12</button>
+              </span>
+            </label>
+            <input type="number" id="f_pt_count" min="0" max="30" step="1" value="0" oninput="onFormChange()">
+          </div>
+          <div class="field">
+            <label>监测点空间排布</label>
+            <select id="f_pt_mode" onchange="onFormChange()">
+              <option value="3d" selected>三维全域覆盖（如 9=3×3、12=3×2×2）</option>
+              <option value="vertical">仅沿中心轴从底到顶</option>
+            </select>
+          </div>
+          <div class="field">
+            <label><span>监测线数量（0~30）</span>
+              <span style="display:inline-flex;gap:3px;flex-wrap:wrap">
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoLns(0)">0</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoLns(3)">3</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoLns(5)">5</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoLns(9)">9</button>
+                <button type="button" class="btn sm" style="padding:1px 5px;font-size:11px" onclick="setAutoLns(12)">12</button>
+              </span>
+            </label>
+            <input type="number" id="f_ln_count" min="0" max="30" step="1" value="0" oninput="onFormChange()">
+          </div>
+          <div class="field">
+            <label>监测线横穿方向</label>
+            <select id="f_ln_axis" onchange="onFormChange()">
+              <option value="auto" selected>自动选最长水平轴（推荐）</option>
+              <option value="x">沿 X 轴水平横穿</option>
+              <option value="z">沿 Z 轴水平横穿</option>
+              <option value="y">沿 Y 轴方向</option>
+            </select>
+          </div>
+        </div>
+        <div id="monPtsBox"></div>
+        <div id="monLinesBox"></div>
+      </div>
+
+      <!-- 截面设置：特征截面（底部布管/进出口管）+ 死区等分切片 -->
+      <div class="subcard" style="margin-top:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <span style="font-size:12.5px;color:#b8d7f7;font-weight:600">截面设置（Plane Surfaces：关键特征截面 + 死区等分切片）</span>
+          <label class="chk-row" style="font-size:11.5px;color:#9eb0c4">
+            <input type="checkbox" id="f_pl_mon" checked onchange="onFormChange()">
+            <span>同步监测各截面 V5+ 均浓度（<code>plot-planes-all</code>）</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">
+          <label class="chk-row"><input type="checkbox" id="pl_bottom_pipe" checked onchange="onFormChange()"><span><b>底部布管截面</b>（自动定位布管/射流孔高度）</span></label>
+          <label class="chk-row"><input type="checkbox" id="pl_io_plane" checked onchange="onFormChange()"><span><b>进出口中心共面截面</b>（自动识别进出口共面轴向，如 XY 中心面同时看进出流场；不共面时自动拆为两张）</span></label>
+        </div>
+        <div class="grid2" style="align-items:end">
+          <div class="field">
+            <label><span>死区观察等分截面数量（0~20）</span>
+              <span style="display:inline-flex;gap:3px;flex-wrap:wrap">
+                <button type="button" class="btn sm" style="padding:1px 6px;font-size:11px" onclick="setAutoPlanes(0)">0</button>
+                <button type="button" class="btn sm" style="padding:1px 6px;font-size:11px" onclick="setAutoPlanes(3)">3</button>
+                <button type="button" class="btn sm" style="padding:1px 6px;font-size:11px" onclick="setAutoPlanes(5)">5</button>
+                <button type="button" class="btn sm" style="padding:1px 6px;font-size:11px" onclick="setAutoPlanes(7)">7</button>
+                <button type="button" class="btn sm" style="padding:1px 6px;font-size:11px" onclick="setAutoPlanes(9)">9</button>
+              </span>
+            </label>
+            <input type="number" id="f_pl_count" min="0" max="20" step="1" value="0" oninput="onFormChange()">
+          </div>
+          <div class="field">
+            <label>死区等分切片方向</label>
+            <select id="f_pl_axis" onchange="onFormChange()">
+              <option value="vertical" selected>水平分层切片（从底部到顶部，推荐看分层死区）</option>
+              <option value="x">沿 X 方向等分纵切（YZ 截面）</option>
+              <option value="z">沿 Z 方向等分纵切（XY 截面）</option>
+              <option value="y">沿 Y 方向等分切片（XZ 截面）</option>
+            </select>
+          </div>
+        </div>
+        <div id="monPlanesBox"></div>
+      </div>
+      <div class="step-bar" id="st_step5_monitors" hidden></div>
+    </section>
+
+    <!-- ⑥ 求解方法、松弛控制、残差与初始化计算（后求解） -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">6</span>求解器、松弛控制、残差与初始化计算</div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <span class="spec-tag">规范 6.1-(6)(7)(9)</span>
+          <button type="button" class="btn ok sm step-apply-btn" onclick="applyToFluent('step6_solution', 'st_step6_solution')">⚡ 应用第 6 步（求解）</button>
+          <button type="button" class="btn primary sm step-apply-btn" onclick="applyToFluent('init', 'st_step6_solution')">⚡ 混合初始化</button>
+          <button type="button" class="btn sm step-apply-btn" style="border-color:#d29922;color:#ffd98a" onclick="applyToFluent('calculate', 'st_step6_solution')">▶ 开始计算</button>
+        </div>
+      </div>
+      <div class="grid4">
+        <div class="field">
+          <label>压力-速度耦合</label>
+          <select id="f_pv" onchange="onFormChange()">
+            <option value="coupled" selected>Coupled（规范推荐）</option>
+            <option value="simple">SIMPLE</option>
+            <option value="piso">PISO</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>空间离散格式</label>
+          <select id="f_disc" onchange="onFormChange()">
+            <option value="second-order" selected>二阶迎风 (2nd Order)</option>
+            <option value="first-order">一阶迎风 (1st Order)</option>
+          </select>
+        </div>
+        <div class="field" id="pseudoField">
+          <label class="chk-row" style="color:#a9efc0">
+            <input type="checkbox" id="f_pseudo" checked onchange="onFormChange()">
+            <span>伪时间步长法</span>
+          </label>
+          <input type="number" id="f_pseudo_f" step="0.1" min="0.01" value="1.0" oninput="onFormChange()" title="Time Scale Factor">
+        </div>
+        <div class="field">
+          <label>初始化方式</label>
+          <select id="f_init" onchange="onFormChange()">
+            <option value="hybrid" selected>混合初始化 (Hybrid)</option>
+            <option value="standard">标准初始化 (Standard)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 稳态 / 瞬态步数 + Patch -->
+      <div class="grid4" style="margin-top:8px">
+        <div class="field" id="steadyIterBox">
+          <label>稳态迭代步数</label>
+          <input type="number" id="f_steady_iter" step="50" min="10" value="500" oninput="onFormChange()">
+        </div>
+        <div class="field" id="transDtBox" hidden>
+          <label>时间步长 Δt (s)</label>
+          <input type="number" id="f_trans_dt" step="0.1" min="0.001" value="1.0" oninput="onFormChange()">
+        </div>
+        <div class="field" id="transStepsBox" hidden>
+          <label>时间步数</label>
+          <input type="number" id="f_trans_steps" step="50" min="1" value="300" oninput="onFormChange()">
+        </div>
+        <div class="field" id="transMaxItBox" hidden>
+          <label>每步最大迭代 / 自动保存</label>
+          <div style="display:flex;gap:5px">
+            <input type="number" id="f_trans_maxit" value="20" min="5" max="200" oninput="onFormChange()" title="每步最大迭代数">
+            <input type="number" id="f_autosave" value="20" min="0" max="500" oninput="onFormChange()" title="每隔 N 步自动保存（0=不保存）">
+          </div>
+        </div>
+        <div class="field">
+          <label>残差收敛（连续 / 组分）</label>
+          <div style="display:flex;gap:5px">
+            <input type="text" id="f_res_c" value="1e-4" oninput="onFormChange()" title="连续性/速度残差">
+            <input type="text" id="f_res_s" value="1e-5" oninput="onFormChange()" title="组分方程残差">
+          </div>
+        </div>
+        <div class="field" style="grid-column:span 2">
+          <label class="chk-row">
+            <input type="checkbox" id="f_patch_on" onchange="onFormChange()">
+            <span>初始化后对流体域 Patch 初始 V5+ 质量分数（瞬态混合常用：0 = 初始满罐 V4+）</span>
+          </label>
+          <input type="number" id="f_patch_v5" step="0.05" min="0" max="1" value="0.0" oninput="onFormChange()">
+        </div>
+      </div>
+
+      <!-- 控制方法：默认松弛因子 / 发散保守模式 -->
+      <div class="subcard">
+        <h3>
+          <label class="chk-row">
+            <input type="checkbox" id="f_urf_def" checked onchange="onUrfToggle()">
+            <span>采用 Fluent 默认松弛因子（规范 6.1-(7)；发散时取消勾选以调低）</span>
+          </label>
+        </h3>
+        <div class="grid4" id="urfBox" hidden>
+          <div class="field"><label>Pressure URF</label><input type="number" id="f_urf_p" step="0.05" value="0.3" oninput="onFormChange()"></div>
+          <div class="field"><label>Momentum URF</label><input type="number" id="f_urf_m" step="0.05" value="0.5" oninput="onFormChange()"></div>
+          <div class="field"><label>Turbulence URF</label><input type="number" id="f_urf_t" step="0.05" value="0.6" oninput="onFormChange()"></div>
+          <div class="field"><label>Species URF</label><input type="number" id="f_urf_s" step="0.05" value="0.8" oninput="onFormChange()"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:18px;margin-top:10px;flex-wrap:wrap">
+        <label class="chk-row">
+          <input type="checkbox" id="f_auto_run" onchange="onFormChange()">
+          <span>脚本末尾自动执行求解（默认不勾：先完成设置与初始化，人工核对后再点 Calculate）</span>
+        </label>
+        <label class="chk-row">
+          <input type="checkbox" id="f_auto_save" onchange="onFormChange()">
+          <span>求解后自动写出 <code>.cas.h5 / .dat.h5</code></span>
+        </label>
+      </div>
+      <div class="step-bar" id="st_step6_solution" hidden></div>
+    </section>
+
+    <!-- ⑦ 常用方案预设 -->
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title"><span class="step-no">7</span>储罐 Fluent 参数方案管理</div>
+        <div style="display:flex;gap:6px">
+          <input type="text" id="presetName" placeholder="输入自定义方案名…" style="width:180px;padding:4px 8px">
+          <button class="btn primary sm" onclick="savePreset()">保存当前方案</button>
+        </div>
+      </div>
+      <div id="presetList"></div>
+    </section>
+  </div>
+
+  <!-- 右侧（固定）：实时工况核算 + 一键生成与脚本预览 -->
+  <div class="col-right sticky-col">
+    <!-- 实时桥接控制面板 -->
+    <section class="card" id="bridgeCard" style="border-color:#264b73">
+      <div class="card-hd">
+        <div class="card-title">
+          <span class="dot" id="bridgeCardDot"></span>
+          <span>Fluent 实时自动桥接</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center">
+          <span class="muted" id="autoStartBadge">—</span>
+          <button class="btn sm" id="btnInstallAuto" onclick="installFluentAuto()">安装开机自启</button>
+        </div>
+      </div>
+
+      <!-- 离线引导：仅当前已开窗口需贴一次，下次启动自动连 -->
+      <div id="bridgeOfflineBox" style="background:#211a10;border:1px solid #594119;border-radius:7px;padding:8px 10px;font-size:12px;line-height:1.55;margin-bottom:8px">
+        <div style="color:#ffd98a;font-weight:600;margin-bottom:4px">当前尚未收到 Fluent 桥接心跳（已配置 <code>~/.fluent</code>，下次打开 Fluent 自动连上）</div>
+        <div class="muted" style="color:#d6c7a9">若 Fluent 窗口现在已经打开，无需重启，复制下面这 1 行粘到 Fluent 底部控制台按回车即可秒连：</div>
+        <div class="path-bar" style="margin-top:6px">
+          <span id="connectCmdTxt">(load "C:/Users/qiyuqiang/.gemini/antigravity/scratch/meshkit/app/fluent_bridge.scm")</span>
+          <button class="btn sm primary" onclick="copyConnectCmd()">复制命令</button>
+        </div>
+      </div>
+
+      <!-- 在线状态条 -->
+      <div id="bridgeOnlineBox" hidden style="background:#112218;border:1px solid #22543d;border-radius:7px;padding:8px 10px;font-size:12px;color:#a9efc0;margin-bottom:8px">
+        <div id="bridgeLiveSummary">已直连 Fluent 22.1，网页修改后可直接一键复现到 Fluent。</div>
+        <div class="tag-list" id="liveZonesBox" style="margin-top:5px"></div>
+      </div>
+
+      <!-- 实时操控按钮 -->
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn ok" id="btnApplyAll" onclick="applyToFluent('all')" style="flex:1;justify-content:center">⚡ 一键全量应用到 Fluent</button>
+        <button class="btn primary sm" onclick="syncFromFluent()">读取 Fluent 区域</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <button class="btn sm" onclick="applyToFluent('mesh_check')">仅网格检查</button>
+        <button class="btn sm" onclick="applyToFluent('init')">仅混合初始化</button>
+        <button class="btn sm" onclick="applyToFluent('calculate')" style="border-color:#d29922;color:#ffd98a">开始计算 (Calculate)</button>
+        <button class="btn sm" onclick="pollFluentBridge(true)">刷新状态</button>
+      </div>
+      <div id="bridgeExecLog" class="muted" style="margin-top:7px;font-size:11.5px;line-height:1.45;white-space:pre-wrap"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title">实时工况核算 &amp; 6.1 规范核对</div>
+        <span class="muted" id="saveStatus">已同步</span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="k">入口流速 / 流量</div>
+          <div class="v" id="k_uin">—</div>
+          <div class="s" id="k_q">—</div>
+        </div>
+        <div class="kpi">
+          <div class="k">出口流速 / 质量流量</div>
+          <div class="v" id="k_uout">—</div>
+          <div class="s" id="k_mdot">—</div>
+        </div>
+        <div class="kpi">
+          <div class="k">雷诺数 Re（进口 / 出口）</div>
+          <div class="v" id="k_re">—</div>
+          <div class="s" id="k_nu">—</div>
+        </div>
+        <div class="kpi">
+          <div class="k">理论停留时间 τ = V/Q</div>
+          <div class="v" id="k_tau">—</div>
+          <div class="s" id="k_drho">—</div>
+        </div>
+      </div>
+      <div id="checksBox"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-hd">
+        <div class="card-title">备用离线脚本 (.jou / .scm)</div>
+        <button class="btn sm" id="btnToggleCode" onclick="toggleCodePanel()">展开预览</button>
+      </div>
+
+      <div style="display:flex;gap:5px;flex-wrap:wrap">
+        <button class="btn sm" onclick="generateAndSave()">保存脚本</button>
+        <button class="btn sm" onclick="copyJouPath()">复制 .jou 路径</button>
+        <a class="btn sm" href="/api/fluent/download?kind=jou">下载 .jou</a>
+        <a class="btn sm" href="/api/fluent/download?kind=scm">下载 .scm</a>
+      </div>
+
+      <div class="path-bar" style="margin-top:6px">
+        <span id="jouPathTxt" title="Fluent Journal 路径">reports/fluent_scripts/</span>
+      </div>
+
+      <div id="codePanelWrap" hidden style="margin-top:8px">
+        <div class="code-tabs">
+          <button type="button" class="code-tab active" id="tabJou" onclick="switchCodeTab('jou')">.jou</button>
+          <button type="button" class="code-tab" id="tabScm" onclick="switchCodeTab('scm')">.scm</button>
+          <button type="button" class="btn sm" onclick="copyActiveCode()">复制</button>
+          <span class="spacer"></span>
+          <span class="muted" id="codeLines"></span>
+        </div>
+        <pre class="code-box" id="codePreview">正在加载…</pre>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let CFG = null;
+let PREVIEW = {jou_text: '', scm_text: '', jou_path: '', scm_path: ''};
+let PRESETS = [];
+let ACTIVE_TAB = 'jou';
+let _saveTimer = null;
+
+function toast(msg){
+  const el = $('toast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+  return await r.json();
+}
+
+function escH(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function copyText(txt, okMsg){
+  if(!txt){ toast('暂无可复制内容'); return; }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(() => toast(okMsg || '已复制'), () => fallbackCopy(txt, okMsg));
+  }else{
+    fallbackCopy(txt, okMsg);
+  }
+}
+function fallbackCopy(txt, okMsg){
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+    document.body.removeChild(ta);
+    toast(okMsg || '已复制');
+  }catch(e){ toast('复制失败'); }
+}
+
+function fillForm(cfg){
+  CFG = JSON.parse(JSON.stringify(cfg));
+  const g = cfg.general || {}, m = cfg.models || {}, mat = cfg.materials || {};
+  const v5 = mat.v5 || {}, v4 = mat.v4 || {}, mix = mat.mixture || {};
+  const z = cfg.zones || {}, inl = z.inlet || {}, outl = z.outlet || {}, sol = cfg.solution || {};
+
+  $('f_case_name').value = cfg.case_name || 'tank_v5_v4';
+  $('f_solver_type').value = g.solver_type || 'pressure-based';
+  $('f_vel_form').value = g.velocity_formulation || 'absolute';
+  updateSolverLocks();
+  $('f_mesh_check').checked = g.mesh_check !== false;
+  $('f_scale_info').checked = g.scale_info !== false;
+
+  const isTrans = g.time_mode === 'transient';
+  $('btnSteady').classList.toggle('active', !isTrans);
+  $('btnTransient').classList.toggle('active', isTrans);
+  $('steadyIterBox').hidden = isTrans;
+  $('transDtBox').hidden = !isTrans;
+  $('transStepsBox').hidden = !isTrans;
+  $('transMaxItBox').hidden = !isTrans;
+  $('pseudoField').style.opacity = isTrans ? '.45' : '1';
+
+  $('f_grav_on').checked = g.gravity_enabled !== false;
+  const ax = g.gravity_axis || '-Y';
+  document.querySelectorAll('#gravAxisSeg button').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-ax') === ax);
+  });
+  $('f_gx').value = g.gx != null ? g.gx : 0;
+  $('f_gy').value = g.gy != null ? g.gy : -9.81;
+  $('f_gz').value = g.gz != null ? g.gz : 0;
+  $('f_op_press').value = g.operating_pressure_pa != null ? g.operating_pressure_pa : 101325;
+  $('f_op_dens_on').checked = g.operating_density_enabled !== false;
+  $('f_op_dens').value = g.operating_density != null ? g.operating_density : 0;
+  updateGravityDisable();
+
+  $('f_viscous').value = m.viscous_model || 'kw-sst';
+  $('f_ke_wall').value = m.ke_wall_treatment || 'scalable-wall-functions';
+  $('wallFnField').style.opacity = /^ke-/.test($('f_viscous').value) ? '1' : '.45';
+  $('f_ke_wall').disabled = !/^ke-/.test($('f_viscous').value);
+  $('f_species_on').checked = m.species_enabled !== false;
+  $('f_inlet_diff').checked = m.inlet_diffusion !== false;
+  $('f_energy_on').checked = !!m.energy_enabled;
+
+  $('f_v5_name').value = v5.name || 'v5+';
+  $('f_v5_mw').value = v5.molecular_weight != null ? v5.molecular_weight : 157;
+  $('f_v5_rho').value = v5.density != null ? v5.density : 1350;
+  $('f_v5_mu').value = v5.viscosity != null ? v5.viscosity : 0.0044;
+  $('f_v4_name').value = v4.name || 'v4+';
+  $('f_v4_mw').value = v4.molecular_weight != null ? v4.molecular_weight : 157;
+  $('f_v4_rho').value = v4.density != null ? v4.density : 1350;
+  $('f_v4_mu').value = v4.viscosity != null ? v4.viscosity : 0.0044;
+  $('f_mix_name').value = mix.name || 'v5-v4-mixture';
+  $('f_mix_rho_law').value = mix.density_law || 'volume-weighted-mixing-law';
+  $('f_mix_mu_law').value = mix.viscosity_law || 'mass-weighted-mixing-law';
+  $('f_mix_diff').value = mix.mass_diffusivity != null ? mix.mass_diffusivity : '1e-9';
+
+  $('f_fluid_zone').value = z.fluid_zone || 'fluid_domain';
+  $('f_tank_vol').value = z.tank_volume_m3 != null ? z.tank_volume_m3 : 15.23;
+  $('f_manual_geo').checked = !!z.manual_geo_override;
+  updateGeoLocks();
+
+  $('f_in_name').value = inl.name || 'inlet';
+  $('f_in_bctype').value = inl.bc_type || 'velocity-inlet';
+  $('f_in_mode').value = inl.input_mode || 'flow_rate';
+  $('f_in_dia').value = inl.diameter_mm != null ? inl.diameter_mm : 142;
+  $('f_in_q').value = inl.flow_rate_m3h != null ? inl.flow_rate_m3h : 36;
+  $('f_in_vel').value = inl.velocity_ms != null ? inl.velocity_ms : 0.6347;
+  $('f_in_mdot').value = inl.mass_flow_kgs != null ? inl.mass_flow_kgs : 13.5;
+  $('f_in_ti').value = inl.turb_intensity_pct != null ? inl.turb_intensity_pct : 5;
+  $('f_in_v5').value = inl.v5_mass_fraction != null ? inl.v5_mass_fraction : 1.0;
+  $('inV4Hint').textContent = 'V4+ = ' + Math.max(0, 1 - Number($('f_in_v5').value || 0)).toFixed(2);
+  updateInletLocks();
+
+  $('f_out_name').value = outl.name || 'outlet';
+  $('f_out_bctype').value = outl.bc_type || 'pressure-outlet';
+  $('f_out_p').value = outl.gauge_pressure_pa != null ? outl.gauge_pressure_pa : 0;
+  $('f_out_dia').value = outl.diameter_mm != null ? outl.diameter_mm : 81.4;
+  $('f_out_ti').value = outl.backflow_turb_intensity_pct != null ? outl.backflow_turb_intensity_pct : 5;
+  $('f_out_v5').value = outl.backflow_v5_fraction != null ? outl.backflow_v5_fraction : 0.0;
+  updateOutletLocks();
+
+  const wbox = $('wallTags');
+  const walls = z.wall_zones || [];
+  wbox.innerHTML = walls.length
+    ? walls.map(w => `<span class="ztag">${escH(w)}</span>`).join('')
+    : '<span class="muted">（暂无壁面分组）</span>';
+
+  $('f_pv').value = sol.pv_coupling || 'coupled';
+  $('f_disc').value = sol.discretization || 'second-order';
+  $('f_pseudo').checked = sol.pseudo_transient !== false;
+  $('f_pseudo_f').value = sol.pseudo_timescale_factor != null ? sol.pseudo_timescale_factor : 1.0;
+  $('f_init').value = sol.init_method || 'hybrid';
+  $('f_steady_iter').value = sol.steady_iterations != null ? sol.steady_iterations : 500;
+  $('f_trans_dt').value = sol.transient_dt_s != null ? sol.transient_dt_s : 1.0;
+  $('f_trans_steps').value = sol.transient_steps != null ? sol.transient_steps : 300;
+  $('f_trans_maxit').value = sol.transient_max_iter_per_step != null ? sol.transient_max_iter_per_step : 20;
+  $('f_autosave').value = sol.autosave_freq != null ? sol.autosave_freq : 20;
+  $('f_res_c').value = sol.residual_continuity != null ? sol.residual_continuity : '1e-4';
+  $('f_res_s').value = sol.residual_species != null ? sol.residual_species : '1e-5';
+  $('f_patch_on').checked = !!sol.patch_enabled;
+  $('f_patch_v5').value = sol.patch_v5_fraction != null ? sol.patch_v5_fraction : 0.0;
+  $('f_patch_v5').disabled = !$('f_patch_on').checked;
+
+  $('f_urf_def').checked = sol.use_default_urf !== false;
+  $('urfBox').hidden = $('f_urf_def').checked;
+  $('f_urf_p').value = sol.urf_pressure != null ? sol.urf_pressure : 0.3;
+  $('f_urf_m').value = sol.urf_momentum != null ? sol.urf_momentum : 0.5;
+  $('f_urf_t').value = sol.urf_turbulence != null ? sol.urf_turbulence : 0.6;
+  $('f_urf_s').value = sol.urf_species != null ? sol.urf_species : 0.8;
+
+  const mons = sol.monitors || {};
+  $('m_io_p').checked = mons.io_pressure !== false;
+  $('m_io_v5').checked = mons.io_v5 !== false;
+  $('m_mass').checked = mons.mass_balance !== false;
+  $('m_v5_avg').checked = !!mons.v5_tank_avg;
+  $('m_v5_min').checked = !!mons.v5_tank_min;
+
+  $('f_auto_run').checked = !!sol.auto_run_calc;
+  $('f_auto_save').checked = !!sol.auto_write_case;
+
+  $('f_pt_count').value = sol.auto_points_count != null ? sol.auto_points_count : 0;
+  $('f_pt_mode').value = sol.auto_points_mode || '3d';
+  $('f_ln_count').value = sol.auto_lines_count != null ? sol.auto_lines_count : 0;
+  $('f_ln_axis').value = sol.auto_line_axis || 'auto';
+  const fp = sol.feature_planes || {};
+  $('pl_bottom_pipe').checked = fp.bottom_pipe !== false;
+  $('pl_io_plane').checked = fp.io_plane !== false;
+  $('f_pl_count').value = sol.auto_planes_count != null ? sol.auto_planes_count : 0;
+  $('f_pl_axis').value = sol.auto_plane_axis || 'vertical';
+  $('f_pl_mon').checked = sol.auto_planes_monitor !== false;
+  renderAutoMonitors(cfg);
+}
+
+function updateSolverLocks(){
+  const isDens = $('f_solver_type').value === 'density-based';
+  if(isDens) $('f_vel_form').value = 'absolute';
+  $('f_vel_form').disabled = isDens;
+}
+
+function updateGravityDisable(){
+  const on = $('f_grav_on').checked;
+  ['f_gx','f_gy','f_gz','f_op_dens_on','f_op_dens'].forEach(id => { $(id).disabled = !on; });
+  if(on) $('f_op_dens').disabled = !$('f_op_dens_on').checked;
+}
+
+function updateGeoLocks(){
+  const man = !!$('f_manual_geo').checked;
+  ['f_tank_vol', 'f_in_dia', 'f_out_dia'].forEach(id => {
+    const el = $(id);
+    if(!el) return;
+    el.readOnly = !man;
+    el.tabIndex = man ? 0 : -1;
+  });
+  document.querySelectorAll('.geo-lock-tag').forEach(el => {
+    el.textContent = man ? '手动覆盖中 ✎' : '按当前模型自动测算 🔒';
+  });
+}
+
+function updateInletLocks(){
+  const md = $('f_in_mode').value;
+  $('f_in_q').disabled = md !== 'flow_rate';
+  $('f_in_vel').disabled = md !== 'velocity';
+  $('f_in_mdot').disabled = md !== 'mass_flow';
+}
+
+function updateOutletLocks(){
+  const isOutflow = $('f_out_bctype').value === 'outflow';
+  ['f_out_p','f_out_ti','f_out_v5'].forEach(id => { $(id).disabled = isOutflow; });
+}
+
+function readForm(){
+  const base = CFG ? JSON.parse(JSON.stringify(CFG)) : {};
+  const activeAxBtn = document.querySelector('#gravAxisSeg button.active');
+  const gAx = activeAxBtn ? activeAxBtn.getAttribute('data-ax') : '-Y';
+  const isTrans = $('btnTransient').classList.contains('active');
+
+  return {
+    case_name: $('f_case_name').value.trim() || 'tank_v5_v4',
+    general: {
+      solver_type: $('f_solver_type').value,
+      velocity_formulation: $('f_vel_form').value,
+      time_mode: isTrans ? 'transient' : 'steady',
+      mesh_check: $('f_mesh_check').checked,
+      scale_info: $('f_scale_info').checked,
+      gravity_enabled: $('f_grav_on').checked,
+      gravity_axis: gAx,
+      gx: parseFloat($('f_gx').value) || 0,
+      gy: parseFloat($('f_gy').value) || 0,
+      gz: parseFloat($('f_gz').value) || 0,
+      operating_pressure_pa: parseFloat($('f_op_press').value) || 101325,
+      operating_density_enabled: $('f_op_dens_on').checked,
+      operating_density: parseFloat($('f_op_dens').value) || 0,
+    },
+    models: {
+      viscous_model: $('f_viscous').value,
+      ke_wall_treatment: $('f_ke_wall').value,
+      species_enabled: $('f_species_on').checked,
+      inlet_diffusion: $('f_inlet_diff').checked,
+      energy_enabled: $('f_energy_on').checked,
+    },
+    materials: {
+      v5: {
+        name: $('f_v5_name').value.trim() || 'v5+',
+        formula: 'v5',
+        molecular_weight: parseFloat($('f_v5_mw').value) || 157,
+        density: parseFloat($('f_v5_rho').value) || 1350,
+        viscosity: parseFloat($('f_v5_mu').value) || 0.0044,
+        cp: 3200, thermal_conductivity: 0.55,
+      },
+      v4: {
+        name: $('f_v4_name').value.trim() || 'v4+',
+        formula: 'v4',
+        molecular_weight: parseFloat($('f_v4_mw').value) || 157,
+        density: parseFloat($('f_v4_rho').value) || 1350,
+        viscosity: parseFloat($('f_v4_mu').value) || 0.0044,
+        cp: 3200, thermal_conductivity: 0.55,
+      },
+      mixture: {
+        name: $('f_mix_name').value.trim() || 'v5-v4-mixture',
+        density_law: $('f_mix_rho_law').value,
+        viscosity_law: $('f_mix_mu_law').value,
+        mass_diffusivity: parseFloat($('f_mix_diff').value) || 1e-9,
+      },
+    },
+    zones: {
+      fluid_zone: $('f_fluid_zone').value.trim() || 'fluid_domain',
+      tank_volume_m3: parseFloat($('f_tank_vol').value) || 15.23,
+      manual_geo_override: !!$('f_manual_geo').checked,
+      domain_bbox_mm: (base.zones && base.zones.domain_bbox_mm) || {},
+      zone_centroids_mm: (base.zones && base.zones.zone_centroids_mm) || {},
+      inlet: {
+        name: $('f_in_name').value.trim() || 'inlet',
+        bc_type: $('f_in_bctype').value,
+        input_mode: $('f_in_mode').value,
+        diameter_mm: parseFloat($('f_in_dia').value) || 142,
+        flow_rate_m3h: parseFloat($('f_in_q').value) || 0,
+        velocity_ms: parseFloat($('f_in_vel').value) || 0,
+        mass_flow_kgs: parseFloat($('f_in_mdot').value) || 0,
+        turb_intensity_pct: parseFloat($('f_in_ti').value) || 5,
+        v5_mass_fraction: parseFloat($('f_in_v5').value),
+      },
+      outlet: {
+        name: $('f_out_name').value.trim() || 'outlet',
+        bc_type: $('f_out_bctype').value,
+        gauge_pressure_pa: parseFloat($('f_out_p').value) || 0,
+        diameter_mm: parseFloat($('f_out_dia').value) || 81.4,
+        backflow_turb_intensity_pct: parseFloat($('f_out_ti').value) || 5,
+        backflow_v5_fraction: parseFloat($('f_out_v5').value) || 0,
+      },
+      wall_zones: (base.zones && base.zones.wall_zones) || [],
+    },
+    solution: {
+      pv_coupling: $('f_pv').value,
+      pseudo_transient: $('f_pseudo').checked,
+      pseudo_timescale_factor: parseFloat($('f_pseudo_f').value) || 1.0,
+      discretization: $('f_disc').value,
+      use_default_urf: $('f_urf_def').checked,
+      urf_pressure: parseFloat($('f_urf_p').value) || 0.3,
+      urf_momentum: parseFloat($('f_urf_m').value) || 0.5,
+      urf_turbulence: parseFloat($('f_urf_t').value) || 0.6,
+      urf_species: parseFloat($('f_urf_s').value) || 0.8,
+      residual_continuity: parseFloat($('f_res_c').value) || 1e-4,
+      residual_velocity: parseFloat($('f_res_c').value) || 1e-4,
+      residual_turbulence: parseFloat($('f_res_c').value) || 1e-4,
+      residual_species: parseFloat($('f_res_s').value) || 1e-5,
+      monitors: {
+        io_pressure: $('m_io_p').checked,
+        io_v5: $('m_io_v5').checked,
+        mass_balance: $('m_mass').checked,
+        v5_tank_avg: $('m_v5_avg').checked,
+        v5_tank_min: $('m_v5_min').checked,
+      },
+      auto_points_count: Math.max(0, Math.min(30, parseInt($('f_pt_count').value, 10) || 0)),
+      auto_points_mode: $('f_pt_mode').value || '3d',
+      auto_lines_count: Math.max(0, Math.min(30, parseInt($('f_ln_count').value, 10) || 0)),
+      auto_line_axis: $('f_ln_axis').value || 'auto',
+      feature_planes: {
+        bottom_pipe: $('pl_bottom_pipe').checked,
+        io_plane: $('pl_io_plane').checked,
+      },
+      auto_planes_count: Math.max(0, Math.min(20, parseInt($('f_pl_count').value, 10) || 0)),
+      auto_plane_axis: $('f_pl_axis').value || 'vertical',
+      auto_planes_monitor: $('f_pl_mon').checked,
+      init_method: $('f_init').value,
+      patch_enabled: $('f_patch_on').checked,
+      patch_v5_fraction: parseFloat($('f_patch_v5').value) || 0,
+      steady_iterations: parseInt($('f_steady_iter').value, 10) || 500,
+      transient_dt_s: parseFloat($('f_trans_dt').value) || 1.0,
+      transient_steps: parseInt($('f_trans_steps').value, 10) || 300,
+      transient_max_iter_per_step: parseInt($('f_trans_maxit').value, 10) || 20,
+      autosave_freq: parseInt($('f_autosave').value, 10) || 0,
+      auto_run_calc: $('f_auto_run').checked,
+      auto_write_case: $('f_auto_save').checked,
+    },
+  };
+}
+
+function setAutoPts(n){
+  $('f_pt_count').value = n;
+  onFormChange();
+}
+function setAutoLns(n){
+  $('f_ln_count').value = n;
+  onFormChange();
+}
+function setAutoPlanes(n){
+  $('f_pl_count').value = n;
+  onFormChange();
+}
+
+function renderAutoMonitors(cfg){
+  const z = (cfg && cfg.zones) || {};
+  const sol = (cfg && cfg.solution) || {};
+  const bb = z.domain_bbox_mm || {};
+  const hasBb = bb.x_min != null && bb.x_max != null && bb.y_min != null && bb.y_max != null && bb.z_min != null && bb.z_max != null;
+  const g = (cfg && cfg.general) || {};
+  const gAx = g.gravity_axis || '-Y';
+  const hint = $('bboxHintTxt');
+  if(hint){
+    if(hasBb){
+      hint.style.color = '#7ee2a8';
+      hint.textContent = `当前模型范围(mm)：X[${bb.x_min}, ${bb.x_max}] · Y[${bb.y_min}, ${bb.y_max}] · Z[${bb.z_min}, ${bb.z_max}]（重力 ${gAx}）`;
+    }else{
+      hint.style.color = '#ffd48a';
+      hint.textContent = '流体域范围待获取：点击「读取 Fluent 区域」或「⚡ 应用求解与监测」时自动测算';
+    }
+  }
+
+  const pts = sol.monitor_points || [];
+  const lns = sol.monitor_lines || [];
+  const nPts = parseInt(sol.auto_points_count, 10) || 0;
+  const nLns = parseInt(sol.auto_lines_count, 10) || 0;
+
+  const meta = sol.monitor_layout_meta || {};
+  const pbox = $('monPtsBox');
+  if(nPts > 0 && !hasBb){
+    pbox.innerHTML = `<div class="muted" style="margin-top:6px;color:#ffd48a">已设 ${nPts} 个全域等分监测点：将在同步/应用时按当前 Fluent 模型真实尺寸自动生成坐标。</div>`;
+  }else if(pts.length){
+    const layTxt = meta.points_layout ? `（${escH(meta.points_layout)}）` : '';
+    pbox.innerHTML = `<details ${pts.length <= 12 ? 'open' : ''} style="margin-top:6px"><summary class="muted" style="cursor:pointer;color:#9fd2ff">自动等分监测点预览：共 ${pts.length} 个${layTxt} · 同图 plot-pts-all 监测 ${escH(pts[0].field || 'v5+')}</summary>` +
+      `<table class="mini-tbl"><thead><tr><th>点名</th><th>空间分布</th><th>高度</th><th>X (mm)</th><th>Y (mm)</th><th>Z (mm)</th></tr></thead><tbody>` +
+      pts.map(p => `<tr><td><code>${escH(p.name)}</code></td><td class="muted">${escH(p.grid_tag || '-')}</td><td>${p.height_pct != null ? p.height_pct + '%' : '-'}</td><td>${p.x_mm}</td><td>${p.y_mm}</td><td>${p.z_mm}</td></tr>`).join('') +
+      `</tbody></table></details>`;
+  }else{
+    pbox.innerHTML = '';
+  }
+
+  const lbox = $('monLinesBox');
+  if(nLns > 0 && !hasBb){
+    lbox.innerHTML = `<div class="muted" style="margin-top:6px;color:#ffd48a">已设 ${nLns} 条全域等分监测线：将在同步/应用时按当前 Fluent 模型真实尺寸自动生成起终点。</div>`;
+  }else if(lns.length){
+    const layTxt = meta.lines_layout ? `（${escH(meta.lines_layout)}）` : '';
+    lbox.innerHTML = `<details ${lns.length <= 12 ? 'open' : ''} style="margin-top:6px"><summary class="muted" style="cursor:pointer;color:#9fd2ff">自动等分监测线预览：共 ${lns.length} 条${layTxt} · 同图 plot-lines-all 监测 ${escH(lns[0].field || 'v5+')}</summary>` +
+      `<table class="mini-tbl"><thead><tr><th>线名</th><th>空间分布</th><th>高度</th><th>起点 (X, Y, Z mm)</th><th>终点 (X, Y, Z mm)</th></tr></thead><tbody>` +
+      lns.map(l => `<tr><td><code>${escH(l.name)}</code></td><td class="muted">${escH(l.grid_tag || '-')}</td><td>${l.height_pct != null ? l.height_pct + '%' : '-'}</td><td>(${l.x0_mm}, ${l.y0_mm}, ${l.z0_mm})</td><td>(${l.x1_mm}, ${l.y1_mm}, ${l.z1_mm})</td></tr>`).join('') +
+      `</tbody></table></details>`;
+  }else{
+    lbox.innerHTML = '';
+  }
+
+  const pls = sol.monitor_planes || [];
+  const plBox = $('monPlanesBox');
+  if(plBox){
+    const nPl = parseInt(sol.auto_planes_count, 10) || 0;
+    const fp = sol.feature_planes || {};
+    const anyFeat = !!(fp.bottom_pipe || fp.io_plane);
+    if((nPl > 0 || anyFeat) && !hasBb){
+      plBox.innerHTML = `<div class="muted" style="margin-top:6px;color:#ffd48a">已开启特征/等分截面：将在同步或应用第 5 步时按当前 Fluent 模型真实尺寸与管口质心自动定位生成。</div>`;
+    }else if(pls.length){
+      plBox.innerHTML = `<details open style="margin-top:6px"><summary class="muted" style="cursor:pointer;color:#9fd2ff">自动生成截面预览：共 ${pls.length} 个（Fluent <code>Results → Surfaces</code> 可直接画云图/矢量图）</summary>` +
+        `<table class="mini-tbl"><thead><tr><th>截面名</th><th>切面类型</th><th>位置 (mm)</th><th>说明</th></tr></thead><tbody>` +
+        pls.map(pl => `<tr><td><code>${escH(pl.name)}</code></td><td><code>${escH(pl.plane_type)}</code></td><td>${escH(pl.normal_axis)} = ${pl.coord_mm}</td><td class="muted">${escH(pl.desc || '')}</td></tr>`).join('') +
+        `</tbody></table></details>`;
+    }else{
+      plBox.innerHTML = '';
+    }
+  }
+}
+
+function setTimeMode(mode){
+  const isTrans = mode === 'transient';
+  $('btnSteady').classList.toggle('active', !isTrans);
+  $('btnTransient').classList.toggle('active', isTrans);
+  $('steadyIterBox').hidden = isTrans;
+  $('transDtBox').hidden = !isTrans;
+  $('transStepsBox').hidden = !isTrans;
+  $('transMaxItBox').hidden = !isTrans;
+  $('pseudoField').style.opacity = isTrans ? '.45' : '1';
+  if(isTrans && !$('f_patch_on').checked){
+    $('f_patch_on').checked = true;
+    $('f_patch_v5').disabled = false;
+  }
+  onFormChange();
+}
+
+function onGravityToggle(){
+  updateGravityDisable();
+  onFormChange();
+}
+
+function setGravityAxis(ax){
+  document.querySelectorAll('#gravAxisSeg button').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-ax') === ax);
+  });
+  const m = {'-Y':[0,-9.81,0], '+Y':[0,9.81,0], '-Z':[0,0,-9.81], '+Z':[0,0,9.81], '-X':[-9.81,0,0]};
+  if(m[ax]){
+    $('f_gx').value = m[ax][0];
+    $('f_gy').value = m[ax][1];
+    $('f_gz').value = m[ax][2];
+  }
+  onFormChange();
+}
+
+function onGravityCustom(){
+  document.querySelectorAll('#gravAxisSeg button').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-ax') === 'custom');
+  });
+  onFormChange();
+}
+
+function onViscousChange(){
+  const isKe = /^ke-/.test($('f_viscous').value);
+  $('wallFnField').style.opacity = isKe ? '1' : '.45';
+  $('f_ke_wall').disabled = !isKe;
+  onFormChange();
+}
+
+function onInletModeChange(){
+  updateInletLocks();
+  onFormChange();
+}
+
+function onOutletTypeChange(){
+  updateOutletLocks();
+  onFormChange();
+}
+
+function onUrfToggle(){
+  $('urfBox').hidden = $('f_urf_def').checked;
+  onFormChange();
+}
+
+function copyV5ToV4(){
+  $('f_v4_mw').value = $('f_v5_mw').value;
+  $('f_v4_rho').value = $('f_v5_rho').value;
+  $('f_v4_mu').value = $('f_v5_mu').value;
+  toast('已将 V5+ 参数同步到 V4+');
+  onFormChange();
+}
+
+function onFormChange(){
+  updateGravityDisable();
+  $('f_patch_v5').disabled = !$('f_patch_on').checked;
+  $('inV4Hint').textContent = 'V4+ = ' + Math.max(0, 1 - Number($('f_in_v5').value || 0)).toFixed(2);
+  $('saveStatus').textContent = '更新预览中…';
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(pushConfig, 260);
+}
+
+async function pushConfig(){
+  const cfg = readForm();
+  try{
+    const r = await api('/api/fluent/config', {method:'POST', body: JSON.stringify({config: cfg})});
+    if(r && r.ok){
+      CFG = r.config;
+      // 回填自动换算后的入口流速 / 流量 / 质量流量（不动当前聚焦框）
+      const act = document.activeElement;
+      const inl = (CFG.zones && CFG.zones.inlet) || {};
+      if(act !== $('f_in_vel')) $('f_in_vel').value = inl.velocity_ms;
+      if(act !== $('f_in_q')) $('f_in_q').value = inl.flow_rate_m3h;
+      if(act !== $('f_in_mdot')) $('f_in_mdot').value = inl.mass_flow_kgs;
+      renderAutoMonitors(CFG);
+      renderRight(r.metrics, r.preview);
+      $('saveStatus').textContent = '已自动保存';
+    }
+  }catch(e){
+    $('saveStatus').textContent = '预览失败';
+  }
+}
+
+function renderRight(metrics, prev){
+  if(metrics){
+    $('k_uin').textContent = `${metrics.u_in_ms} m/s`;
+    $('k_q').textContent = `Q = ${metrics.q_m3h} m³/h (${metrics.a_in_mm2} mm²)`;
+    $('k_uout').textContent = `${metrics.u_out_ms} m/s`;
+    $('k_mdot').textContent = `ṁ = ${metrics.mass_flow_kgs} kg/s`;
+    $('k_re').textContent = `${Number(metrics.re_in||0).toLocaleString()} / ${Number(metrics.re_out||0).toLocaleString()}`;
+    $('k_nu').textContent = `ν = ${(metrics.nu_v5||0).toExponential(2)} m²/s`;
+    $('k_tau').textContent = `${metrics.residence_time_min} min`;
+    $('k_drho').textContent = `Δρ = ${metrics.delta_rho} kg/m³ · τ = ${metrics.residence_time_s} s`;
+    $('inletCalcBadge').textContent = `${metrics.u_in_ms} m/s · ${metrics.mass_flow_kgs} kg/s`;
+    $('outletCalcBadge').textContent = `出口约 ${metrics.u_out_ms} m/s`;
+
+    const cbox = $('checksBox');
+    const checks = metrics.checks || [];
+    cbox.innerHTML = checks.map(c => `<div class="check-item ${escH(c.level||'info')}">${escH(c.text)}</div>`).join('');
+  }
+  if(prev){
+    PREVIEW = prev;
+    if(prev.jou_path) $('jouPathTxt').textContent = prev.jou_path;
+    renderCode();
+  }
+}
+
+function toggleCodePanel(){
+  const w = $('codePanelWrap'), b = $('btnToggleCode');
+  if(!w) return;
+  w.hidden = !w.hidden;
+  if(b) b.textContent = w.hidden ? '展开预览' : '收起预览';
+}
+
+function switchCodeTab(tab){
+  ACTIVE_TAB = tab;
+  $('tabJou').classList.toggle('active', tab === 'jou');
+  $('tabScm').classList.toggle('active', tab === 'scm');
+  renderCode();
+}
+
+function renderCode(){
+  const txt = ACTIVE_TAB === 'scm' ? (PREVIEW.scm_text || '') : (PREVIEW.jou_text || '');
+  $('codePreview').textContent = txt || '（暂无内容）';
+  const n = txt ? txt.split('\n').length : 0;
+  $('codeLines').textContent = `${n} 行`;
+}
+
+async function generateAndSave(){
+  const cfg = readForm();
+  try{
+    const r = await api('/api/fluent/generate', {method:'POST', body: JSON.stringify({config: cfg})});
+    if(r && r.ok){
+      CFG = r.config;
+      renderRight(r.metrics, r);
+      $('saveStatus').textContent = '脚本已落盘';
+      toast('已生成并保存 .jou 与 .scm！可直接去 Fluent 读取');
+    }else{
+      toast('生成失败：' + ((r && r.error) || ''));
+    }
+  }catch(e){ toast('生成异常：' + e); }
+}
+
+function copyJouPath(){
+  if(!PREVIEW.jou_path){ toast('请先点击「生成并保存」'); return; }
+  copyText(PREVIEW.jou_path, '已复制 .jou 路径，在 Fluent 点 File → Read → Journal 粘贴即可');
+}
+
+function copyActiveCode(){
+  const txt = ACTIVE_TAB === 'scm' ? PREVIEW.scm_text : PREVIEW.jou_text;
+  copyText(txt, `已复制 ${ACTIVE_TAB === 'scm' ? '.scm 材料库' : '.jou 日志脚本'}`);
+}
+
+async function syncFromMech(){
+  toast('正在从 Mechanical 同步流体域与边界分组…');
+  try{
+    const r = await api('/api/fluent/sync_mech', {method:'POST', body:'{}'});
+    if(r && r.ok){
+      fillForm(r.config);
+      renderRight(r.metrics, r.preview);
+      toast('同步完成：' + ((r.synced || []).join('、') || '边界已刷新'));
+    }else{
+      toast((r && r.error) || 'Mechanical 未连接');
+    }
+  }catch(e){ toast('同步异常：' + e); }
+}
+
+async function resetSpecDefaults(){
+  if(!confirm('将当前页面参数恢复为《6.1 计算设置》规范默认值？')) return;
+  const r = await api('/api/fluent/preset', {method:'POST', body: JSON.stringify({action:'reset'})});
+  if(r && r.ok){
+    fillForm(r.config);
+    renderRight(r.metrics, r.preview);
+    toast('已恢复 6.1 规范默认设置');
+  }
+}
+
+function renderPresets(list){
+  PRESETS = list || [];
+  const box = $('presetList');
+  if(!PRESETS.length){ box.innerHTML = '<div class="muted">暂无预设方案</div>'; return; }
+  box.innerHTML = PRESETS.map((p, i) => `
+    <div class="preset-row">
+      <div>
+        <b>${escH(p.name)}</b>
+        ${p.builtin ? '<span class="spec-tag" style="margin-left:6px">内置</span>' : `<span class="muted" style="margin-left:6px">${escH(p.saved_at||'')}</span>`}
+      </div>
+      <div style="display:flex;gap:5px">
+        <button class="btn sm primary" onclick="applyPreset(${i})">载入</button>
+        ${p.builtin ? '' : `<button class="btn sm danger" onclick="delPreset(${i})">删</button>`}
+      </div>
+    </div>`).join('');
+}
+
+function applyPreset(i){
+  const p = PRESETS[i];
+  if(!p || !p.config) return;
+  fillForm(p.config);
+  pushConfig();
+  toast('已载入方案：' + p.name);
+}
+
+async function savePreset(){
+  const nm = $('presetName').value.trim();
+  if(!nm){ toast('请先输入方案名称'); $('presetName').focus(); return; }
+  const r = await api('/api/fluent/preset', {
+    method: 'POST',
+    body: JSON.stringify({action:'save', name: nm, config: readForm()})
+  });
+  if(r && r.ok){
+    $('presetName').value = '';
+    renderPresets(r.presets || []);
+    toast('已保存方案：' + nm);
+  }else{
+    toast('保存失败：' + ((r && r.error) || ''));
+  }
+}
+
+async function delPreset(i){
+  const p = PRESETS[i];
+  if(!p || p.builtin) return;
+  if(!confirm(`删除自定义方案「${p.name}」？`)) return;
+  const r = await api('/api/fluent/preset', {
+    method: 'POST',
+    body: JSON.stringify({action:'delete', name: p.name})
+  });
+  if(r && r.ok){
+    renderPresets(r.presets || []);
+    toast('已删除方案');
+  }
+}
+
+let BRIDGE = null;
+let _bridgeBusy = false;
+
+function renderBridge(br, env){
+  BRIDGE = br || {};
+  const alive = !!BRIDGE.alive;
+  const runCnt = (env && env.pids ? env.pids.length : 0);
+  $('fluentDot').className = 'dot ' + (alive ? 'on' : (runCnt ? 'warn' : ''));
+  $('fluentEnvTxt').textContent = alive
+    ? `Fluent 桥接在线 (${BRIDGE.version || 'ok'})`
+    : (runCnt ? `Fluent 运行中 (${runCnt}) · 待连接` : (env && env.installed ? 'Fluent 22.1 未启动' : '未检测到 Fluent'));
+  $('bridgeCardDot').className = 'dot ' + (alive ? 'on' : 'warn');
+  $('bridgeCard').style.borderColor = alive ? '#2ea043' : '#594119';
+  $('bridgeOfflineBox').hidden = alive;
+  $('bridgeOnlineBox').hidden = !alive;
+  if(BRIDGE.connect_cmd) $('connectCmdTxt').textContent = BRIDGE.connect_cmd;
+  const autoOk = !!BRIDGE.autostart_installed;
+  $('autoStartBadge').textContent = autoOk ? '~/.fluent 开机自启已就绪 ✓' : '未安装开机自启';
+  $('autoStartBadge').style.color = autoOk ? '#7ee2a8' : '#ffd48a';
+  $('btnInstallAuto').hidden = autoOk;
+
+  if(alive){
+    const zs = BRIDGE.zones || [];
+    const nonInt = zs.filter(z => (z.type || '').toLowerCase() !== 'interior');
+    const gravTxt = BRIDGE.gravity_on === '#t' ? `重力开 ${BRIDGE.gravity_vec || ''}` : '重力关';
+    const spTxt = BRIDGE.species_on === '#t' ? 'Species开' : 'Species关';
+    $('bridgeLiveSummary').textContent =
+      `已直连 Fluent 22.1（${BRIDGE.mesh_valid ? '已载入网格' : '未载入网格'} · ${gravTxt} · ${spTxt} · 区域 ${nonInt.length} 个）`;
+    $('liveZonesBox').innerHTML = nonInt.slice(0, 14).map(z =>
+      `<span class="ztag" title="${escH(z.type)}">${escH(z.name)} <span style="color:#7ee2a8">[${escH(z.type)}]</span></span>`
+    ).join('');
+  }
+}
+
+function copyConnectCmd(){
+  const cmd = (BRIDGE && BRIDGE.connect_cmd) || $('connectCmdTxt').textContent.trim();
+  copyText(cmd, '已复制连接命令，粘到 Fluent 控制台回车即可秒连');
+}
+
+async function installFluentAuto(){
+  const r = await api('/api/fluent/bridge/install', {method:'POST', body:'{}'});
+  if(r && r.ok){
+    renderBridge(r.status, null);
+    toast('已安装 ~/.fluent，以后每次打开 Fluent 将自动连接');
+  }else{
+    toast('安装失败：' + ((r && r.error) || ''));
+  }
+}
+
+async function pollFluentBridge(showToast){
+  try{
+    const r = await api('/api/fluent/bridge/status');
+    if(r && r.ok){
+      renderBridge(r.bridge, r.env);
+      if(showToast) toast(r.bridge && r.bridge.alive ? 'Fluent 桥接在线' : '暂未收到 Fluent 心跳');
+    }
+  }catch(e){}
+}
+
+async function syncFromFluent(){
+  toast('正在从已桥接的 Fluent 读取实时区域名…');
+  try{
+    const r = await api('/api/fluent/bridge/sync_zones', {method:'POST', body:'{}'});
+    if(r && r.ok){
+      fillForm(r.config);
+      renderRight(r.metrics, r.preview);
+      if(r.bridge) renderBridge(r.bridge, null);
+      toast('已从 Fluent 同步区域：' + ((r.synced || []).join('、') || '完成'));
+    }else{
+      toast((r && r.error) || 'Fluent 桥接未连接');
+    }
+  }catch(e){ toast('同步异常：' + e); }
+}
+
+async function applyToFluent(action, stepBarId){
+  if(_bridgeBusy){ toast('Fluent 正在执行上一个指令，请稍候…'); return; }
+  if(action === 'calculate' && !confirm('确定立即在 Fluent 中开始数值计算（Calculate）？')) return;
+  _bridgeBusy = true;
+  const logEl = $('bridgeExecLog');
+  const barEl = stepBarId ? $(stepBarId) : null;
+  const labelMap = {
+    all: '全量 6.1 配置下发',
+    step1_general: '第 1 步：General 总体设置与重力',
+    step2_materials: '第 2 步：Materials 添加 Fluid 组分（V5+ / V4+）',
+    step3_models: '第 3 步：Models 湍流、Species 与混合物设置',
+    step4_zones: '第 4 步：Cell Zone 与进出口边界条件',
+    step5_monitors: '第 5 步：监测设置（进出口平衡 + 全域监测点/线）',
+    step6_solution: '第 6 步：求解方法、松弛控制与残差',
+    mesh_check: '网格质量与 Scale 检查',
+    init: '混合初始化 / 初始组分 Patch',
+    calculate: '开始数值计算 (Calculate)',
+  };
+  const lbl = labelMap[action] || action;
+  if(logEl){ logEl.style.color = '#9fd2ff'; logEl.textContent = `正在向 Fluent 下发「${lbl}」…`; }
+  if(barEl){
+    barEl.hidden = false;
+    barEl.className = 'step-bar run';
+    barEl.textContent = `⏳ 正在向 Fluent 执行「${lbl}」…`;
+  }
+  const btns = [ $('btnApplyAll'), $('btnApplyLiveTop'), ...document.querySelectorAll('.step-apply-btn') ].filter(Boolean);
+  btns.forEach(b => b.disabled = true);
+  try{
+    const r = await api('/api/fluent/bridge/apply', {
+      method: 'POST',
+      body: JSON.stringify({action: action, config: readForm()})
+    });
+    if(r && r.bridge) renderBridge(r.bridge, null);
+    const cmds = (r && r.commands) || [];
+    const cmdHtml = cmds.length
+      ? `<details><summary>查看本步下发的 ${cmds.length} 条 TUI 命令</summary><pre>${escH(cmds.join('\n'))}</pre></details>`
+      : '';
+    if(r && r.ok){
+      const txt = (r.sent_count === 0 && r.note)
+        ? `ℹ ${r.note}`
+        : `✓ 「${lbl}」已实时应用到 Fluent（成功 ${r.done || 0}/${r.sent_count || 0} 条，耗时 ${r.elapsed_s || 0}s）。`;
+      if(logEl){ logEl.style.color = '#7ee2a8'; logEl.textContent = txt; }
+      if(barEl){
+        barEl.className = 'step-bar ok';
+        barEl.innerHTML = `<div>${escH(txt)}</div>${cmdHtml}`;
+      }
+      toast(`${lbl} 已复现到 Fluent`);
+      if(r.config){
+        fillForm(r.config);
+        renderRight(r.metrics, r.preview);
+      }
+    }else{
+      const fails = (r && r.failed_cmds && r.failed_cmds.length)
+        ? '\n失败命令：\n- ' + r.failed_cmds.slice(0, 6).join('\n- ')
+        : '';
+      const errMsg = (r && r.error) || `部分命令失败（成功 ${r ? r.done : 0}，失败 ${r ? r.failed : 0}）`;
+      if(logEl){ logEl.style.color = '#ffb4b4'; logEl.textContent = '⚠ ' + errMsg + fails; }
+      if(barEl){
+        barEl.className = 'step-bar err';
+        barEl.innerHTML = `<div style="white-space:pre-wrap">⚠ ${escH(errMsg + fails)}</div>${cmdHtml}`;
+      }
+      toast(r && r.bridge_offline ? 'Fluent 尚未连桥，请先粘 1 行命令到 Fluent 控制台' : `${lbl} 存在异常，请查看本步提示`);
+    }
+  }catch(e){
+    if(logEl){ logEl.style.color = '#ffb4b4'; logEl.textContent = '下发异常：' + e; }
+    if(barEl){ barEl.className = 'step-bar err'; barEl.textContent = '下发异常：' + e; }
+    toast('下发异常');
+  }finally{
+    _bridgeBusy = false;
+    btns.forEach(b => b.disabled = false);
+  }
+}
+
+async function init(){
+  try{
+    const r = await api('/api/fluent/config');
+    if(!r || !r.ok){ toast('初始化失败'); return; }
+    if(r.version) $('verTag').textContent = 'v' + r.version;
+    renderBridge(r.bridge, r.env);
+    $('mechDot').className = 'dot ' + (r.mech_bridge ? 'on' : '');
+    $('mechEnvTxt').textContent = r.mech_bridge ? 'Mechanical 桥接在线' : 'Mechanical 未连接';
+
+    fillForm(r.config);
+    renderRight(r.metrics, r.preview);
+    renderPresets(r.presets || []);
+    setInterval(() => pollFluentBridge(false), 3000);
+  }catch(e){
+    toast('加载失败：' + e);
+  }
+}
+
+init();
+</script>
+</body>
+</html>
