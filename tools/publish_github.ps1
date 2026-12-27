@@ -130,12 +130,33 @@ tools/vendor_wheels/
         return
     }
 
-    # 3. 获取 GitHub Token（优先参数，其次 $env:GITHUB_TOKEN，最后安全隐藏输入）
+    # 3. 获取 GitHub Token（顺序：参数 -> $env:GITHUB_TOKEN -> 本机 DPAPI 加密凭据 -> 交互输入并自动加密保存）
+    $DpapiDir = Join-Path $env:LOCALAPPDATA 'MeshKit_AI'
+    $DpapiFile = Join-Path $DpapiDir 'github_pat.dpapi'
     if (-not $Token) { $Token = $env:GITHUB_TOKEN }
+    if (-not $Token -and (Test-Path $DpapiFile)) {
+        try {
+            $encTxt = (Get-Content -Path $DpapiFile -Raw -Encoding UTF8).Trim()
+            if ($encTxt) {
+                $secLoaded = ConvertTo-SecureString $encTxt
+                $bstrL = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secLoaded)
+                try { $Token = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstrL) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstrL) }
+            }
+        } catch {
+            Write-Host "WARN: 读取本机加密 GitHub 凭据失败，将改为手动输入。" -ForegroundColor Yellow
+        }
+    }
     if (-not $Token) {
-        $sec = Read-Host "请输入 GitHub Personal Access Token (需要 $Repo 的 Contents 读写权限)" -AsSecureString
+        $sec = Read-Host "请输入 GitHub Personal Access Token (需要 $Repo 的 Contents 读写权限，输入后将自动本机 DPAPI 加密保存)" -AsSecureString
         $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
         try { $Token = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+        if ($Token) {
+            try {
+                New-Item -ItemType Directory -Force -Path $DpapiDir | Out-Null
+                ($sec | ConvertFrom-SecureString) | Set-Content -Path $DpapiFile -Encoding UTF8
+                Write-Host "      已使用 Windows DPAPI 加密保存至本机用户目录（不含明文、不进仓库）。"
+            } catch {}
+        }
     }
     if (-not $Token) { throw "未提供 GitHub Token，已取消发布。" }
 
