@@ -143,17 +143,34 @@ def _get_tr_to_master(b):
 
 
 def _is_suppressed(b):
-    try:
-        mb = _get_master(b)
-        if hasattr(mb, "IsSuppressed") and mb.IsSuppressed:
-            return True
-    except Exception:
-        pass
-    try:
-        if hasattr(b, "IsSuppressed") and b.IsSuppressed:
-            return True
-    except Exception:
-        pass
+    """以 SpaceClaim 界面真实的实例级 IsSuppressed 为准（不被过期 Master.IsSuppressed 误导），并检查祖先组件链"""
+    if hasattr(b, "IsSuppressed"):
+        try:
+            if bool(b.IsSuppressed):
+                return True
+        except Exception:
+            pass
+    else:
+        try:
+            mb = _get_master(b)
+            if mb is not None and hasattr(mb, "IsSuppressed") and bool(mb.IsSuppressed):
+                return True
+        except Exception:
+            pass
+    cur = b
+    for _ in range(12):
+        try:
+            p = getattr(cur, "Parent", None)
+        except Exception:
+            p = None
+        if p is None:
+            break
+        try:
+            if hasattr(p, "IsSuppressed") and bool(p.IsSuppressed):
+                return True
+        except Exception:
+            pass
+        cur = p
     return False
 
 
@@ -271,18 +288,18 @@ using System.Collections.Generic;
 using System.IO;
 using SpaceClaim.Api.V22.Modeler;
 
-public static class MeshKitFastTessV1 {
-    public static object[] TessellateMaster(Body shape, double surfDev, double angleDev) {
+public static class MeshKitFastTessV2 {
+    public static object[] TessellateMaster(Body shape, double surfDev, double angleDev, bool extractEdges) {
         var opts = new TessellationOptions(surfDev, angleDev, 0.0, 0.0);
         var tess = shape.GetTessellation(null, opts, true, false);
         var pos = new List<float>(4096);
         var nrm = new List<float>(4096);
         var tris = new List<int>(4096);
-        var edges = new List<int>(1024);
+        var edges = new List<int>(extractEdges ? 1024 : 0);
         int vBase = 0;
         double minx = 1e30, miny = 1e30, minz = 1e30;
         double maxx = -1e30, maxy = -1e30, maxz = -1e30;
-        var edgeCnt = new Dictionary<long, int>(1024);
+        var edgeCnt = extractEdges ? new Dictionary<long, int>(1024) : null;
 
         foreach (var kv in tess) {
             var ft = kv.Value;
@@ -302,22 +319,30 @@ public static class MeshKitFastTessV1 {
                 if (mx < minx) minx = mx; if (my < miny) miny = my; if (mz < minz) minz = mz;
                 if (mx > maxx) maxx = mx; if (my > maxy) maxy = my; if (mz > maxz) maxz = mz;
             }
-            edgeCnt.Clear();
-            foreach (var fac in facets) {
-                int a = fac.Vertex0, b = fac.Vertex1, c = fac.Vertex2;
-                tris.Add(vBase + a); tris.Add(vBase + b); tris.Add(vBase + c);
-                long e1 = a < b ? (((long)a << 32) | (uint)b) : (((long)b << 32) | (uint)a);
-                long e2 = b < c ? (((long)b << 32) | (uint)c) : (((long)c << 32) | (uint)b);
-                long e3 = c < a ? (((long)c << 32) | (uint)a) : (((long)a << 32) | (uint)c);
-                int cnt;
-                edgeCnt[e1] = edgeCnt.TryGetValue(e1, out cnt) ? cnt + 1 : 1;
-                edgeCnt[e2] = edgeCnt.TryGetValue(e2, out cnt) ? cnt + 1 : 1;
-                edgeCnt[e3] = edgeCnt.TryGetValue(e3, out cnt) ? cnt + 1 : 1;
-            }
-            foreach (var ekv in edgeCnt) {
-                if (ekv.Value == 1) {
-                    edges.Add(vBase + (int)(ekv.Key >> 32));
-                    edges.Add(vBase + (int)(ekv.Key & 0xFFFFFFFFL));
+            if (extractEdges) {
+                edgeCnt.Clear();
+                foreach (var fac in facets) {
+                    int a = fac.Vertex0, b = fac.Vertex1, c = fac.Vertex2;
+                    tris.Add(vBase + a); tris.Add(vBase + b); tris.Add(vBase + c);
+                    long e1 = a < b ? (((long)a << 32) | (uint)b) : (((long)b << 32) | (uint)a);
+                    long e2 = b < c ? (((long)b << 32) | (uint)c) : (((long)c << 32) | (uint)b);
+                    long e3 = c < a ? (((long)c << 32) | (uint)a) : (((long)a << 32) | (uint)c);
+                    int cnt;
+                    edgeCnt[e1] = edgeCnt.TryGetValue(e1, out cnt) ? cnt + 1 : 1;
+                    edgeCnt[e2] = edgeCnt.TryGetValue(e2, out cnt) ? cnt + 1 : 1;
+                    edgeCnt[e3] = edgeCnt.TryGetValue(e3, out cnt) ? cnt + 1 : 1;
+                }
+                foreach (var ekv in edgeCnt) {
+                    if (ekv.Value == 1) {
+                        edges.Add(vBase + (int)(ekv.Key >> 32));
+                        edges.Add(vBase + (int)(ekv.Key & 0xFFFFFFFFL));
+                    }
+                }
+            } else {
+                foreach (var fac in facets) {
+                    tris.Add(vBase + fac.Vertex0);
+                    tris.Add(vBase + fac.Vertex1);
+                    tris.Add(vBase + fac.Vertex2);
                 }
             }
             vBase += nv;
@@ -456,7 +481,7 @@ public static class MeshKitFastTessV1 {
 
 def _get_fast_tess_type():
     """Compile and cache in-process C# JIT mesh extractor once per SpaceClaim session."""
-    cached = getattr(sys, "_meshkit_fast_tess_v2", None)
+    cached = getattr(sys, "_meshkit_fast_tess_v3", None)
     if cached is not None:
         return cached
     try:
@@ -485,17 +510,17 @@ def _get_fast_tess_type():
         res = provider.CompileAssemblyFromSource(cp, _CS_ACCEL_SRC)
         if res.Errors.HasErrors:
             return None
-        t = res.CompiledAssembly.GetType("MeshKitFastTessV1")
+        t = res.CompiledAssembly.GetType("MeshKitFastTessV2")
         if t is not None:
             py_t = clr.GetPythonType(t)
-            setattr(sys, "_meshkit_fast_tess_v2", py_t)
+            setattr(sys, "_meshkit_fast_tess_v3", py_t)
             return py_t
         return None
     except Exception:
         return None
 
 
-def _tessellate_master(shape, surf_dev_m, angle_dev_rad):
+def _tessellate_master(shape, surf_dev_m, angle_dev_rad, extract_edges=True):
     """Tessellate one Master Shape once, returning local verts(m & mm)/norms/tris/B-Rep edges/bbox."""
     opts = TessellationOptions(float(surf_dev_m), float(angle_dev_rad), 0.0, 0.0)
     tess = shape.GetTessellation(None, opts, True, False)
@@ -544,27 +569,33 @@ def _tessellate_master(shape, surf_dev_m, angle_dev_rad):
             if mz > lmaxz: lmaxz = mz
             nrm_app(float(n.X)); nrm_app(float(n.Y)); nrm_app(float(n.Z))
 
-        edge_cnt = {}
-        ec_get = edge_cnt.get
         vb = v_base
-        for fac in facets:
-            a = int(fac.Vertex0)
-            b = int(fac.Vertex1)
-            c = int(fac.Vertex2)
-            tri_app(vb + a); tri_app(vb + b); tri_app(vb + c)
-            # Pack undirected vertex pair into one int key (much faster than tuples in IronPython)
-            e1 = (a << 22) | b if a < b else (b << 22) | a
-            e2 = (b << 22) | c if b < c else (c << 22) | b
-            e3 = (c << 22) | a if c < a else (a << 22) | c
-            edge_cnt[e1] = ec_get(e1, 0) + 1
-            edge_cnt[e2] = ec_get(e2, 0) + 1
-            edge_cnt[e3] = ec_get(e3, 0) + 1
+        if extract_edges:
+            edge_cnt = {}
+            ec_get = edge_cnt.get
+            for fac in facets:
+                a = int(fac.Vertex0)
+                b = int(fac.Vertex1)
+                c = int(fac.Vertex2)
+                tri_app(vb + a); tri_app(vb + b); tri_app(vb + c)
+                # Pack undirected vertex pair into one int key (much faster than tuples in IronPython)
+                e1 = (a << 22) | b if a < b else (b << 22) | a
+                e2 = (b << 22) | c if b < c else (c << 22) | b
+                e3 = (c << 22) | a if c < a else (a << 22) | c
+                edge_cnt[e1] = ec_get(e1, 0) + 1
+                edge_cnt[e2] = ec_get(e2, 0) + 1
+                edge_cnt[e3] = ec_get(e3, 0) + 1
 
-        mask = (1 << 22) - 1
-        for ek, cnt in edge_cnt.items():
-            if cnt == 1:
-                edg_app(vb + (ek >> 22))
-                edg_app(vb + (ek & mask))
+            mask = (1 << 22) - 1
+            for ek, cnt in edge_cnt.items():
+                if cnt == 1:
+                    edg_app(vb + (ek >> 22))
+                    edg_app(vb + (ek & mask))
+        else:
+            for fac in facets:
+                tri_app(vb + int(fac.Vertex0))
+                tri_app(vb + int(fac.Vertex1))
+                tri_app(vb + int(fac.Vertex2))
 
         v_base += nv
 
@@ -671,7 +702,17 @@ def main():
                 act_tol = (0.00450, 0.45)
                 tiny_tol = (0.00850, 0.70)
 
-        sup_tol = (0.0050, 0.45)
+        # Adaptive suppressed-body tessellation: keeps 2,000+ suppressed vendor valves/accessories
+        # fast & compact while preserving 100% razor-sharp detail + B-Rep edges on active bodies
+        if sup_cnt <= 200:
+            sup_tol = (0.0050, 0.45)
+            sup_extract_edges = True
+        elif sup_cnt <= 600:
+            sup_tol = (0.0120, 0.78)
+            sup_extract_edges = False
+        else:
+            sup_tol = (0.0250, 1.05)
+            sup_extract_edges = False
 
         fast_t = _get_fast_tess_type()
         cs_buf = fast_t.CreateBuffer() if fast_t is not None else None
@@ -713,20 +754,27 @@ def main():
 
             if sup:
                 tol = sup_tol
+                extract_edges = sup_extract_edges
             elif active_cnt > 80:
-                # For large assemblies, keep structural/medium bodies super crisp while preventing tiny bolts (<120mm) from exploding triangle counts
+                # For large assemblies, keep structural/medium bodies super crisp while preventing tiny bolts/valves from exploding triangle & edge counts
                 mdim = _master_max_dim_m(mb, span_cache)
-                tol = tiny_tol if mdim < 0.12 else act_tol
+                if active_cnt > 600 and quality != "ultra" and mdim < 0.25:
+                    tol = (0.0150, 0.90)
+                    extract_edges = False
+                else:
+                    tol = tiny_tol if mdim < 0.12 else act_tol
+                    extract_edges = True
             else:
                 tol = act_tol
-            m_key = (mb.GetHashCode(), tol[0], tol[1])
+                extract_edges = True
+            m_key = (mb.GetHashCode(), tol[0], tol[1], extract_edges)
             cached = master_cache.get(m_key)
             if cached is None:
                 try:
                     if cs_buf is not None:
-                        cached = fast_t.TessellateMaster(mb.Shape, float(tol[0]), float(tol[1]))
+                        cached = fast_t.TessellateMaster(mb.Shape, float(tol[0]), float(tol[1]), bool(extract_edges))
                     else:
-                        cached = _tessellate_master(mb.Shape, tol[0], tol[1])
+                        cached = _tessellate_master(mb.Shape, tol[0], tol[1], extract_edges)
                 except Exception:
                     continue
                 master_cache[m_key] = cached

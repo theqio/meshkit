@@ -54,10 +54,21 @@
     padding:4px 7px;font-size:12px;font-family:inherit;outline:none}
   input:focus,select:focus{border-color:var(--accent)}
 
-  main{display:grid;grid-template-columns:minmax(470px,1.06fr) minmax(540px,1fr);gap:14px;
-       padding:14px 18px 28px;max-width:1940px;margin:0 auto;align-items:start}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(480px,560px);gap:10px;
+       padding:8px 10px 20px;max-width:none;width:100%;margin:0;align-items:start}
   @media (max-width:1180px){main{grid-template-columns:1fr}.sticky-col{position:static}}
-  .sticky-col{position:sticky;top:66px}
+  .sticky-col{position:sticky;top:60px}
+  body.mk-v3d-fs header{display:none !important}
+  body.mk-v3d-fs main{animation:none !important;transform:none !important;
+                      position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;
+                      padding:10px !important;z-index:9990;background:var(--bg);overflow:hidden;
+                      grid-template-columns:minmax(0,1fr) minmax(460px,540px) !important}
+  body.mk-v3d-fs .sticky-col{position:static !important;height:100%}
+  body.mk-v3d-fs .col-left{display:flex;flex-direction:column;height:100%;min-height:0}
+  body.mk-v3d-fs .col-left > .card:first-child{flex:1;display:flex;flex-direction:column;min-height:0;margin-bottom:10px}
+  body.mk-v3d-fs .v3d-stage{height:auto !important;min-height:0 !important;max-height:none !important;flex:1}
+  body.mk-v3d-fs .col-right{height:100%;overflow:auto;padding-right:2px}
+  body.mk-v3d-fs #inspectorCard{flex-shrink:0;margin-bottom:0}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
   .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;
            padding-bottom:7px;border-bottom:1px solid #202a36;flex-wrap:wrap}
@@ -66,10 +77,13 @@
   /* 3D 视口 */
   .v3d-bar{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:7px;font-size:12px}
   .v3d-sep{width:1px;height:16px;background:var(--line);margin:0 2px}
-  .v3d-stage{position:relative;width:100%;height:520px;border-radius:8px;overflow:hidden;
+  .exp-box{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);font-size:11.5px}
+  .exp-box input[type="range"]{width:74px;margin:0;cursor:pointer;accent-color:#007aff}
+  .exp-lbl{cursor:pointer;user-select:none;font-weight:600}
+  .v3d-stage{position:relative;width:100%;height:calc(100vh - 235px);min-height:540px;max-height:960px;border-radius:8px;overflow:hidden;
              background:radial-gradient(ellipse at 50% 42%, #132030 0%, #091019 60%, #05080d 100%);
              border:1px solid #1e2d3f;user-select:none}
-  @media (max-height:820px){.v3d-stage{height:430px}}
+  @media (max-height:820px){.v3d-stage{height:calc(100vh - 210px);min-height:460px}}
   .v3d-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   #c3dGL{cursor:grab}
   #c3dGL:active{cursor:grabbing}
@@ -120,10 +134,13 @@
   .nb-pill.miss{background:#f0fdfa;border-color:#99f6e4;color:#0f766e}
   .nb-pill.miss:hover{background:#ccfbf1;border-color:#2dd4bf}
   .nb-pill .nb-cnt{font-size:10.5px;opacity:.78;font-weight:700}
-  .v3d-hover-tip{position:absolute;right:10px;top:8px;padding:3px 10px;border-radius:999px;
-                 background:rgba(15,23,42,0.84);border:1px solid rgba(255,255,255,0.18);
-                 color:#f8fafc;font-size:11.5px;font-weight:600;pointer-events:none;max-width:46%;
-                 white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 10px rgba(0,0,0,.22)}
+  .v3d-hover-tip{position:fixed;left:0;top:0;z-index:9998;pointer-events:none;
+                 padding:4px 10px;border-radius:7px;font-size:11.5px;line-height:1.35;white-space:nowrap;
+                 max-width:440px;overflow:hidden;text-overflow:ellipsis;
+                 background:rgba(15,23,42,0.92);color:#e2e8f0;border:1px solid rgba(56,189,248,0.68);
+                 box-shadow:0 6px 18px rgba(0,0,0,0.42);backdrop-filter:blur(6px)}
+  .v3d-hover-tip b{color:#7dd3fc;font-weight:600}
+  .v3d-hover-tip .ht-meta{color:#cbd5e1;margin-left:6px}
   .v3d-hover-tip[hidden]{display:none !important}
 
   /* 右侧 KPI & 业务标签 */
@@ -218,8 +235,8 @@
   </nav>
   <span class="pill" id="mechPill"><span class="dot" id="mechDot"></span><span id="mechTxt">检测 Mechanical…</span></span>
   <span class="spacer"></span>
-  <button class="btn" id="btnReload3d" onclick="loadMech3D(true)" title="从 Mechanical 重新提取最新 3D 几何面片与特征边">🔄 刷新 3D</button>
-  <button class="btn primary" id="btnTopScan" onclick="scanAll(false)">🔍 全面扫描接触</button>
+  <button class="btn" id="btnReload3d" onclick="loadMech3D(true)" title="从 Mechanical 重新提取最新 3D 几何面片与特征边">刷新 3D</button>
+  <button class="btn primary" id="btnTopScan" onclick="scanAll(false)">全面扫描接触</button>
   <span class="pill" id="verTag">v—</span>
 </header>
 
@@ -228,16 +245,26 @@
   <div class="col-left sticky-col">
     <section class="card" style="padding:10px 12px">
       <div class="v3d-bar">
-        <button class="btn xs active-mode" data-vmode="solid" onclick="setViewMode('solid')" title="实体着色 + B-Rep 特征边；选中项时其余零件自动玻璃透视">💎 实体</button>
-        <button class="btn xs" data-vmode="xray" onclick="setViewMode('xray')" title="全局半透明透视，直穿外板看内部接触">👻 透视</button>
-        <button class="btn xs" data-vmode="wire" onclick="setViewMode('wire')" title="纯 CAD B-Rep 特征线框">🔲 线框</button>
+        <button class="btn xs active-mode" data-vmode="solid" onclick="setViewMode('solid')" title="实心着色 + B-Rep 特征边">实体</button>
+        <button class="btn xs" data-vmode="xray" onclick="setViewMode('xray')" title="全局半透明透视，直穿外板看内部接触">透视</button>
+        <button class="btn xs" data-vmode="wire" onclick="setViewMode('wire')" title="纯 CAD B-Rep 特征线框">线框</button>
         <span class="v3d-sep"></span>
         <button class="btn xs" onclick="setPreset('iso')">轴测</button>
+        <button class="btn xs" onclick="setPreset('bottom')">仰视</button>
         <button class="btn xs" onclick="setPreset('front')">正视</button>
         <button class="btn xs" onclick="setPreset('side')">侧视</button>
         <button class="btn xs" onclick="setPreset('top')">俯视</button>
-        <button class="btn xs" onclick="setPreset('bottom')">仰视</button>
-        <button class="btn xs" onclick="resetCamera()" title="恢复全模型视角">🎯 全览</button>
+        <button class="btn xs" onclick="resetCamera()" title="恢复全模型视角">全览</button>
+        <span class="v3d-sep"></span>
+        <span class="exp-box" title="按方位由内向外拆解零部件观察内部接触（点「拆解」快速归零）">
+          <span class="exp-lbl" id="lblExplodeReset" onclick="setExplodePct(0)">拆解</span>
+          <input type="range" id="rngExplode" min="0" max="100" value="0" oninput="setExplodePct(this.value)">
+          <span id="lblExplode" style="min-width:28px;text-align:right;font-family:Consolas,monospace">0%</span>
+          <button class="btn xs" id="btnExplodeMode" onclick="toggleExplodeMode()" title="切换六向方位拆解 / 中心放射拆解">六向</button>
+        </span>
+        <span class="v3d-sep"></span>
+        <button class="btn xs" id="btnBgTheme" onclick="toggleBgTheme()" title="切换高对比度深色/浅色 3D 画布背景">浅色画布</button>
+        <button class="btn xs" id="btnV3dFullscreen" onclick="toggleFullscreen()" title="铺满整个浏览器窗口操作 3D 与接触审查（Esc 退出）">全屏</button>
         <span class="spacer"></span>
         <label class="chk-lbl" title="点击右侧任意漏接触或误接触时，自动拉近 3D 镜头对准问题位置">
           <input type="checkbox" id="chkAutoFocus" checked> 自动聚焦
@@ -245,7 +272,7 @@
         <label class="chk-lbl" title="隐藏其余无关零件，仅保留当前选中的零件及其关联零件，360° 零遮挡查看接触与间隙">
           <input type="checkbox" id="chkIsolatePair" onchange="onIsolateToggle()"> 仅看高亮件
         </label>
-        <label class="chk-lbl" title="全览模式下在 3D 模型上标出漏接触（洋红）与隔空误接触（琥珀）图钉，点击即定位">
+        <label class="chk-lbl" title="全览模式下仅显示当前所选标签页（「应接触未接触」或「建议删除 / 误接触」）对应的问题接触热点图钉，点击即定位">
           <input type="checkbox" id="chkHotspots" checked onchange="render3D()"> 异常热点
         </label>
         <label class="chk-lbl" title="点击列表项时同步在 ANSYS Mechanical 中高亮选中并缩放">
@@ -289,7 +316,7 @@
       <div class="card-hd">
         <div class="card-title">Mechanical 接触双向体检（漏接触 + 误接触）</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <label class="muted" title="现有接触面间距大于此值判定为「隔空误接触」">
+          <label class="muted" title="仅对 Bonded/不分离 绑定接触判定「隔空误粘连」；Frictionless/Frictional 储罐膨胀预留间隙接触自动豁免">
             误接触 &gt;<input type="number" id="gapTolInp" value="3.0" step="0.5" min="0.1" max="200" style="width:48px">mm
           </label>
           <label class="muted" title="未建接触的实体面距小于等于此值判定为「漏接触」">
@@ -495,9 +522,9 @@ class ContactsGLViewer {
     const gl = this.gl;
     this.shadedProg = this._link(`
       attribute vec3 aPos; attribute vec3 aNorm;
-      uniform mat4 uMVP; uniform mat3 uViewMat;
+      uniform mat4 uMVP; uniform mat3 uViewMat; uniform vec3 uOffset;
       varying vec3 vNorm;
-      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); vNorm = uViewMat * aNorm; }
+      void main(){ gl_Position = uMVP * vec4(aPos + uOffset, 1.0); vNorm = uViewMat * aNorm; }
     `, `
       precision mediump float;
       varying vec3 vNorm;
@@ -506,28 +533,38 @@ class ContactsGLViewer {
         vec3 N = normalize(vNorm);
         if(!gl_FrontFacing) N = -N;
         vec3 V = vec3(0.0, 0.0, 1.0);
-        vec3 L1 = normalize(vec3(0.52, 0.72, 0.46));
-        vec3 L2 = normalize(vec3(-0.68, -0.22, 0.36));
-        vec3 L3 = normalize(vec3(0.05, 0.35, -0.93));
+        vec3 L1 = normalize(vec3(0.45, 0.72, 0.54));
+        vec3 L2 = normalize(vec3(-0.72, -0.18, 0.42));
+        vec3 L3 = normalize(vec3(0.12, -0.50, -0.86));
         float d1 = max(dot(N, L1), 0.0), d2 = max(dot(N, L2), 0.0), d3 = max(dot(N, L3), 0.0);
-        float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 32.0) * 0.25;
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 2.4) * 0.14;
-        float hemi = 0.25 + 0.10 * (N.y * 0.5 + 0.5);
-        vec3 col = uColor * (hemi + 0.58 * d1 + 0.22 * d2 + 0.12 * d3 + uBoost)
-                 + vec3(0.92, 0.96, 1.0) * spec + mix(uColor, vec3(0.78, 0.90, 1.0), 0.5) * rim;
+        vec3 H1 = normalize(L1 + V), H2 = normalize(L2 + V);
+        float spec = pow(max(dot(N, H1), 0.0), 22.0) * 0.16
+                   + pow(max(dot(N, H1), 0.0), 76.0) * 0.34
+                   + pow(max(dot(N, H2), 0.0), 32.0) * 0.09;
+        float graze = pow(1.0 - max(dot(N, V), 0.0), 2.0);
+        float hemi = 0.24 + 0.18 * (N.y * 0.5 + 0.5);
+        float shade = hemi + 0.76 * d1 + 0.24 * d2 + 0.12 * d3 + uBoost;
+        vec3 col = uColor * shade * (1.0 - 0.18 * graze)
+                 + vec3(0.96, 0.98, 1.0) * spec + vec3(0.74, 0.84, 0.98) * (graze * 0.09);
         gl_FragColor = vec4(col, uAlpha);
       }
     `);
     this.edgeProg = this._link(`
-      attribute vec3 aPos; uniform mat4 uMVP;
-      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }
+      attribute vec3 aPos;
+      uniform mat4 uMVP; uniform vec3 uOffset; uniform vec2 uNdcOff; uniform float uZBias;
+      void main(){
+        vec4 p = uMVP * vec4(aPos + uOffset, 1.0);
+        p.xy += uNdcOff * p.w;
+        p.z -= uZBias * p.w;
+        gl_Position = p;
+      }
     `, `
       precision mediump float; uniform vec4 uEdgeColor;
       void main(){ gl_FragColor = uEdgeColor; }
     `);
     this.pickProg = this._link(`
-      attribute vec3 aPos; uniform mat4 uMVP;
-      void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }
+      attribute vec3 aPos; uniform mat4 uMVP; uniform vec3 uOffset;
+      void main(){ gl_Position = uMVP * vec4(aPos + uOffset, 1.0); }
     `, `
       precision mediump float; uniform vec3 uPickCol;
       void main(){ gl_FragColor = vec4(uPickCol, 1.0); }
@@ -538,6 +575,7 @@ class ContactsGLViewer {
         aNorm: gl.getAttribLocation(this.shadedProg, 'aNorm'),
         uMVP: gl.getUniformLocation(this.shadedProg, 'uMVP'),
         uViewMat: gl.getUniformLocation(this.shadedProg, 'uViewMat'),
+        uOffset: gl.getUniformLocation(this.shadedProg, 'uOffset'),
         uColor: gl.getUniformLocation(this.shadedProg, 'uColor'),
         uAlpha: gl.getUniformLocation(this.shadedProg, 'uAlpha'),
         uBoost: gl.getUniformLocation(this.shadedProg, 'uBoost'),
@@ -547,6 +585,9 @@ class ContactsGLViewer {
       this.locE = {
         aPos: gl.getAttribLocation(this.edgeProg, 'aPos'),
         uMVP: gl.getUniformLocation(this.edgeProg, 'uMVP'),
+        uOffset: gl.getUniformLocation(this.edgeProg, 'uOffset'),
+        uNdcOff: gl.getUniformLocation(this.edgeProg, 'uNdcOff'),
+        uZBias: gl.getUniformLocation(this.edgeProg, 'uZBias'),
         uEdgeColor: gl.getUniformLocation(this.edgeProg, 'uEdgeColor'),
       };
     }
@@ -554,6 +595,7 @@ class ContactsGLViewer {
       this.locP = {
         aPos: gl.getAttribLocation(this.pickProg, 'aPos'),
         uMVP: gl.getUniformLocation(this.pickProg, 'uMVP'),
+        uOffset: gl.getUniformLocation(this.pickProg, 'uOffset'),
         uPickCol: gl.getUniformLocation(this.pickProg, 'uPickCol'),
       };
     }
@@ -561,11 +603,48 @@ class ContactsGLViewer {
   setMesh(meshData){
     if(!this.ok || !meshData) return;
     const gl = this.gl;
-    this.mesh = meshData;
+    this.mesh = meshData; this._pickValidKey = '';
     gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.pos, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.norm, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, meshData.tris, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuf); gl.bufferData(gl.ARRAY_BUFFER, meshData.edgePos, gl.STATIC_DRAW);
+  }
+  _ensureExplodeOffsets(explodeMode){
+    if(!this.mesh || !this.mesh.header) return;
+    if(this.mesh._expModeBuilt === explodeMode) return;
+    const hdr = this.mesh.header, bodies = hdr.bodies || [];
+    const ob = hdr.overall_bbox || {min:[0,0,0], max:[1000,1000,1000]};
+    const cx = (ob.min[0]+ob.max[0])*0.5, cy = (ob.min[1]+ob.max[1])*0.5, cz = (ob.min[2]+ob.max[2])*0.5;
+    const hx = Math.max((ob.max[0]-ob.min[0])*0.5, 1.0);
+    const hy = Math.max((ob.max[1]-ob.min[1])*0.5, 1.0);
+    const hz = Math.max((ob.max[2]-ob.min[2])*0.5, 1.0);
+    const span = Math.max(ob.max[0]-ob.min[0], ob.max[1]-ob.min[1], ob.max[2]-ob.min[2], 1.0);
+    for(const b of bodies){
+      let ox=0, oy=0, oz=0;
+      const bb = b.bbox;
+      if(bb && bb.length === 6){
+        const bx = (bb[0]+bb[3])*0.5, by = (bb[1]+bb[4])*0.5, bz = (bb[2]+bb[5])*0.5;
+        const nx = (bx-cx)/hx, ny = (by-cy)/hy, nz = (bz-cz)/hz;
+        const r = Math.hypot(nx, ny, nz);
+        if(r > 0.03){
+          if(explodeMode === 'radial'){
+            const dx=bx-cx, dy=by-cy, dz=bz-cz, dl=Math.hypot(dx,dy,dz)||1.0;
+            const dist = Math.pow(r, 1.25) * span * 0.62;
+            ox = (dx/dl)*dist; oy = (dy/dl)*dist; oz = (dz/dl)*dist;
+          }else{
+            const ax=Math.abs(nx), ay=Math.abs(ny), az=Math.abs(nz), m=Math.max(ax,ay,az);
+            let dirX = ax >= m*0.58 ? Math.sign(nx)*(ax/m) : 0;
+            let dirY = ay >= m*0.58 ? Math.sign(ny)*(ay/m) : 0;
+            let dirZ = az >= m*0.58 ? Math.sign(nz)*(az/m) : 0;
+            const dn = Math.hypot(dirX,dirY,dirZ)||1.0;
+            const dist = Math.pow(r, 1.32) * span * 0.64;
+            ox = (dirX/dn)*dist; oy = (dirY/dn)*dist; oz = (dirZ/dn)*dist;
+          }
+        }
+      }
+      b._expOff = [ox, oy, oz];
+    }
+    this.mesh._expModeBuilt = explodeMode;
   }
   _resize(){
     const cv = this.canvas, rect = cv.getBoundingClientRect();
@@ -580,11 +659,10 @@ class ContactsGLViewer {
     const cy = cam.target ? cam.target[1] : (ob.min[1] + ob.max[1]) * 0.5;
     const cz = cam.target ? cam.target[2] : (ob.min[2] + ob.max[2]) * 0.5;
     const span = Math.max(ob.max[0]-ob.min[0], ob.max[1]-ob.min[1], ob.max[2]-ob.min[2], 1.0);
-    const cyaw = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw);
-    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    const rx0 = cyaw, rx1 = 0.0, rx2 = -syaw;
-    const ry0 = -syaw * sp, ry1 = cp, ry2 = -cyaw * sp;
-    const rz0 = syaw * cp, rz1 = sp, rz2 = cyaw * cp;
+    const qb = _qBasis(cam.quat || _PRESET_QUATS.iso);
+    const rx0 = qb.rx0, rx1 = qb.rx1, rx2 = qb.rx2;
+    const ry0 = qb.ry0, ry1 = qb.ry1, ry2 = qb.ry2;
+    const rz0 = qb.rz0, rz1 = qb.rz1, rz2 = qb.rz2;
     const aspect = W / Math.max(H, 1);
     const halfH = (span * 0.62) / Math.max(cam.zoom || 1.0, 0.15);
     const halfW = halfH * aspect;
@@ -610,15 +688,26 @@ class ContactsGLViewer {
     const ob = hdr.overall_bbox || {min:[0,0,0], max:[1000,1000,1000]};
     const mats = this.computeMatrices(cam, ob, W, H);
     const mode = cam.mode || 'solid';
+    const expAmt = Math.max(0.0, Math.min(1.0, Number(cam.explode || 0)));
+    if(expAmt > 0.0001) this._ensureExplodeOffsets(cam.explodeMode || 'axial');
+    const setOffS = (b) => {
+      if(expAmt > 0.0001 && b._expOff) gl.uniform3f(this.locS.uOffset, b._expOff[0]*expAmt, b._expOff[1]*expAmt, b._expOff[2]*expAmt);
+      else gl.uniform3f(this.locS.uOffset, 0, 0, 0);
+    };
+    const setOffE = (b) => {
+      if(expAmt > 0.0001 && b._expOff) gl.uniform3f(this.locE.uOffset, b._expOff[0]*expAmt, b._expOff[1]*expAmt, b._expOff[2]*expAmt);
+      else gl.uniform3f(this.locE.uOffset, 0, 0, 0);
+    };
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
 
-    const bgList = [], hlList = [];
+    const bgList = [], hlList = [], hoverOutlines = [];
     for(const b of bodies){
       const st = classifyFn ? classifyFn(b) : {visible: true, hl: false};
       if(!st || !st.visible) continue;
+      if(st.hover) hoverOutlines.push({b, col: st.hl ? [1.0, 0.96, 0.72] : [0.22, 0.96, 1.0]});
       if(st.hl) hlList.push({b, col: st.color, edge: st.edgeColor, hover: !!st.hover});
       else bgList.push({b, hover: !!st.hover});
     }
@@ -626,6 +715,7 @@ class ContactsGLViewer {
       gl.useProgram(this.shadedProg);
       gl.uniformMatrix4fv(this.locS.uMVP, false, mats.mvp);
       gl.uniformMatrix3fv(this.locS.uViewMat, false, mats.vmat);
+      gl.uniform3f(this.locS.uOffset, 0, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf); gl.enableVertexAttribArray(this.locS.aPos); gl.vertexAttribPointer(this.locS.aPos, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf); gl.enableVertexAttribArray(this.locS.aNorm); gl.vertexAttribPointer(this.locS.aNorm, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf);
@@ -633,102 +723,149 @@ class ContactsGLViewer {
     const bindEdges = () => {
       gl.useProgram(this.edgeProg);
       gl.uniformMatrix4fv(this.locE.uMVP, false, mats.mvp);
+      gl.uniform3f(this.locE.uOffset, 0, 0, 0);
+      gl.uniform2f(this.locE.uNdcOff, 0, 0);
+      gl.uniform1f(this.locE.uZBias, 0);
       if(this.locS && this.locS.aNorm >= 0) gl.disableVertexAttribArray(this.locS.aNorm);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuf); gl.enableVertexAttribArray(this.locE.aPos); gl.vertexAttribPointer(this.locE.aPos, 3, gl.FLOAT, false, 0, 0);
     };
 
     const hasHL = hlList.length > 0;
+    const isDark = !!V3D_DARK_BG;
     if(mode === 'wire'){
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       bindEdges();
       for(const it of bgList){
         if(!it.b.edge_count) continue;
-        if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.0, 0.48, 1.0, 1.0);
-        else gl.uniform4f(this.locE.uEdgeColor, 0.09, 0.15, 0.25, hasHL ? 0.24 : 0.85);
+        setOffE(it.b);
+        if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.22, 0.96, 1.0, 1.0);
+        else gl.uniform4f(this.locE.uEdgeColor, isDark ? 0.76 : 0.07, isDark ? 0.86 : 0.13, isDark ? 0.98 : 0.24, hasHL ? 0.40 : 0.86);
         gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
       }
       for(const it of hlList){
         if(!it.b.edge_count) continue;
+        setOffE(it.b);
         gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 1.0);
         gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
       }
-      return mats;
-    }
-
-    if(hasHL){
-      gl.depthMask(true); gl.disable(gl.BLEND);
-      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
-      bindShaded();
-      for(const it of hlList){
-        if(!it.b.tri_count) continue;
-        gl.uniform3f(this.locS.uColor, it.col[0], it.col[1], it.col[2]);
-        gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, it.hover ? 0.28 : 0.16);
-        gl.drawElements(gl.TRIANGLES, it.b.tri_count*3, gl.UNSIGNED_INT, it.b.tri_start*12);
-      }
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      bindEdges();
-      for(const it of hlList){
-        if(!it.b.edge_count) continue;
-        gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 0.98);
-        gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
-      }
-    }
-
-    const bgTranslucent = hasHL || mode === 'xray';
-    if(bgList.length){
-      if(bgTranslucent){
-        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-        bindShaded();
-        const alpha = hasHL ? 0.16 : 0.28;
-        for(const it of bgList){
-          const b = it.b;
-          if(!b.tri_count) continue;
-          if(it.hover){
-            gl.uniform3f(this.locS.uColor, 0.22, 0.56, 0.96);
-            gl.uniform1f(this.locS.uAlpha, Math.min(0.65, alpha + 0.35)); gl.uniform1f(this.locS.uBoost, 0.18);
-          }else{
-            gl.uniform3f(this.locS.uColor, b.is_shell ? 0.20 : 0.28, b.is_shell ? 0.42 : 0.34, b.is_shell ? 0.58 : 0.44);
-            gl.uniform1f(this.locS.uAlpha, alpha); gl.uniform1f(this.locS.uBoost, 0.0);
-          }
-          gl.drawElements(gl.TRIANGLES, b.tri_count*3, gl.UNSIGNED_INT, b.tri_start*12);
-        }
-        bindEdges();
-        for(const it of bgList){
-          const b = it.b;
-          if(!b.edge_count) continue;
-          if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.0, 0.48, 1.0, 0.95);
-          else gl.uniform4f(this.locE.uEdgeColor, 0.10, 0.16, 0.26, hasHL ? 0.28 : 0.56);
-          gl.drawArrays(gl.LINES, b.edge_start*2, b.edge_count*2);
-        }
-        gl.depthMask(true);
-      }else{
+    }else{
+      if(hasHL){
         gl.depthMask(true); gl.disable(gl.BLEND);
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
         bindShaded();
-        for(const it of bgList){
-          const b = it.b;
-          if(!b.tri_count) continue;
-          if(it.hover){
-            gl.uniform3f(this.locS.uColor, 0.20, 0.56, 0.96);
-            gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.18);
-          }else{
-            gl.uniform3f(this.locS.uColor, b.is_shell ? 0.22 : 0.31, b.is_shell ? 0.44 : 0.37, b.is_shell ? 0.60 : 0.46);
-            gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.0);
-          }
-          gl.drawElements(gl.TRIANGLES, b.tri_count*3, gl.UNSIGNED_INT, b.tri_start*12);
+        for(const it of hlList){
+          if(!it.b.tri_count) continue;
+          setOffS(it.b);
+          gl.uniform3f(this.locS.uColor, it.col[0], it.col[1], it.col[2]);
+          gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, it.hover ? 0.26 : 0.18);
+          gl.drawElements(gl.TRIANGLES, it.b.tri_count*3, gl.UNSIGNED_INT, it.b.tri_start*12);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         bindEdges();
-        for(const it of bgList){
-          const b = it.b;
-          if(!b.edge_count) continue;
-          if(it.hover) gl.uniform4f(this.locE.uEdgeColor, 0.02, 0.34, 0.85, 0.98);
-          else gl.uniform4f(this.locE.uEdgeColor, 0.05, 0.08, 0.13, 0.85);
-          gl.drawArrays(gl.LINES, b.edge_start*2, b.edge_count*2);
+        for(const it of hlList){
+          if(!it.b.edge_count) continue;
+          setOffE(it.b);
+          gl.uniform4f(this.locE.uEdgeColor, it.edge[0], it.edge[1], it.edge[2], 0.98);
+          gl.drawArrays(gl.LINES, it.b.edge_start*2, it.b.edge_count*2);
         }
       }
+
+      if(bgList.length){
+        if(mode === 'xray'){
+          gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+          bindShaded();
+          const alpha = isDark ? 0.30 : 0.28;
+          for(const it of bgList){
+            const b = it.b;
+            if(!b.tri_count) continue;
+            setOffS(b);
+            if(it.hover){
+              gl.uniform3f(this.locS.uColor, 0.24, 0.72, 1.0);
+              gl.uniform1f(this.locS.uAlpha, 0.72); gl.uniform1f(this.locS.uBoost, 0.18);
+            }else if(isDark){
+              gl.uniform3f(this.locS.uColor, b.is_shell ? 0.44 : 0.56, b.is_shell ? 0.70 : 0.66, b.is_shell ? 0.90 : 0.80);
+              gl.uniform1f(this.locS.uAlpha, alpha); gl.uniform1f(this.locS.uBoost, 0.0);
+            }else{
+              gl.uniform3f(this.locS.uColor, b.is_shell ? 0.20 : 0.28, b.is_shell ? 0.42 : 0.34, b.is_shell ? 0.58 : 0.44);
+              gl.uniform1f(this.locS.uAlpha, alpha); gl.uniform1f(this.locS.uBoost, 0.0);
+            }
+            gl.drawElements(gl.TRIANGLES, b.tri_count*3, gl.UNSIGNED_INT, b.tri_start*12);
+          }
+          bindEdges();
+          for(const it of bgList){
+            const b = it.b;
+            if(!b.edge_count) continue;
+            setOffE(b);
+            gl.uniform4f(this.locE.uEdgeColor, isDark ? 0.72 : 0.10, isDark ? 0.82 : 0.16, isDark ? 0.96 : 0.26, 0.54);
+            gl.drawArrays(gl.LINES, b.edge_start*2, b.edge_count*2);
+          }
+          gl.depthMask(true);
+        }else{
+          // 实体模式：非高亮零件保持 100% 实心不透明（略降明度突出接触高亮体，需要透视时切「透视」或勾「仅看高亮件」）
+          gl.depthMask(true); gl.disable(gl.BLEND);
+          gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 1.5);
+          bindShaded();
+          const bgTone = hasHL ? (isDark ? 0.80 : 0.84) : 1.0;
+          for(const it of bgList){
+            const b = it.b;
+            if(!b.tri_count) continue;
+            setOffS(b);
+            if(it.hover){
+              gl.uniform3f(this.locS.uColor, 0.26, 0.74, 0.98);
+              gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.16);
+            }else{
+              const h = (b.name || '').split('').reduce((a, ch) => ((a * 31 + ch.charCodeAt(0)) & 255), 17) / 255;
+              if(isDark){
+                const c = b.is_shell ? [0.46, 0.72, 0.92] : [0.54 + h*0.14, 0.64 + h*0.12, 0.78 + h*0.10];
+                gl.uniform3f(this.locS.uColor, c[0]*bgTone, c[1]*bgTone, c[2]*bgTone);
+              }else{
+                const c = b.is_shell ? [0.22, 0.46, 0.68] : [0.24 + h*0.09, 0.36 + h*0.09, 0.51 + h*0.10];
+                gl.uniform3f(this.locS.uColor, c[0]*bgTone, c[1]*bgTone, c[2]*bgTone);
+              }
+              gl.uniform1f(this.locS.uAlpha, 1.0); gl.uniform1f(this.locS.uBoost, 0.0);
+            }
+            gl.drawElements(gl.TRIANGLES, b.tri_count*3, gl.UNSIGNED_INT, b.tri_start*12);
+          }
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          bindEdges();
+          gl.uniform4f(this.locE.uEdgeColor, 0.05, 0.08, 0.13, isDark ? 0.88 : 0.90);
+          for(const it of bgList){
+            const b = it.b;
+            if(!b.edge_count) continue;
+            setOffE(b);
+            gl.drawArrays(gl.LINES, b.edge_start*2, b.edge_count*2);
+          }
+        }
+      }
+    }
+
+    // 悬停发光轮廓描边（与模型体检页一致的 3px 多偏移高亮外框）
+    if(hoverOutlines.length){
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      bindEdges();
+      const pxX = 2.0 / Math.max(W, 1), pxY = 2.0 / Math.max(H, 1);
+      const haloOffs = [
+        [pxX*1.5, 0], [-pxX*1.5, 0], [0, pxY*1.5], [0, -pxY*1.5],
+        [pxX*1.05, pxY*1.05], [-pxX*1.05, pxY*1.05], [pxX*1.05, -pxY*1.05], [-pxX*1.05, -pxY*1.05],
+      ];
+      for(const ho of hoverOutlines){
+        if(!ho.b.edge_count) continue;
+        setOffE(ho.b);
+        gl.uniform1f(this.locE.uZBias, 0.0007);
+        gl.uniform4f(this.locE.uEdgeColor, ho.col[0], ho.col[1], ho.col[2], 0.58);
+        for(const of2 of haloOffs){
+          gl.uniform2f(this.locE.uNdcOff, of2[0], of2[1]);
+          gl.drawArrays(gl.LINES, ho.b.edge_start*2, ho.b.edge_count*2);
+        }
+        gl.uniform2f(this.locE.uNdcOff, 0, 0);
+        gl.uniform1f(this.locE.uZBias, 0.0009);
+        gl.uniform4f(this.locE.uEdgeColor, Math.min(1, ho.col[0]+0.35), Math.min(1, ho.col[1]+0.25), Math.min(1, ho.col[2]+0.25), 1.0);
+        gl.drawArrays(gl.LINES, ho.b.edge_start*2, ho.b.edge_count*2);
+      }
+      gl.uniform2f(this.locE.uNdcOff, 0, 0); gl.uniform1f(this.locE.uZBias, 0);
+      gl.depthMask(true);
     }
     return mats;
   }
@@ -756,7 +893,7 @@ class ContactsGLViewer {
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.bindRenderbuffer(gl.RENDERBUFFER, null);
       if(!ok){ this.pickFboBroken = true; return false; }
-      this.pickW = W; this.pickH = H;
+      this.pickW = W; this.pickH = H; this._pickValidKey = '';
       return true;
     }catch(e){
       this.pickFboBroken = true;
@@ -772,22 +909,32 @@ class ContactsGLViewer {
     const bodies = this.mesh.header.bodies || [];
     if(!bodies.length) return null;
     const ob = this.mesh.header.overall_bbox || {min:[0,0,0], max:[1000,1000,1000]};
-    const mats = this.computeMatrices(cam, ob, W, H);
     const px = Math.max(0, Math.min(W - 1, Math.round(cssX * (W / rect.width))));
     const py = Math.max(0, Math.min(H - 1, H - 1 - Math.round(cssY * (H / rect.height))));
-    if(this._ensurePickFbo(W, H)){
-      const gl = this.gl;
-      const r = Math.max(0, radius == null ? 2 : radius);
-      const sx = Math.max(0, px - r), sy = Math.max(0, py - r);
-      const ex = Math.min(W - 1, px + r), ey = Math.min(H - 1, py + r);
-      const sw = ex - sx + 1, sh = ey - sy + 1;
-      try{
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
-        gl.viewport(0, 0, W, H);
-        gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(sx, sy, sw, sh);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if(!this._ensurePickFbo(W, H)) return null;
+    const gl = this.gl;
+    const r = Math.max(0, radius == null ? 2 : radius);
+    const sx = Math.max(0, px - r), sy = Math.max(0, py - r);
+    const ex = Math.min(W - 1, px + r), ey = Math.min(H - 1, py + r);
+    const sw = ex - sx + 1, sh = ey - sy + 1;
+    const expAmt = Math.max(0.0, Math.min(1.0, Number(cam.explode || 0)));
+    const q = cam.quat || _PRESET_QUATS.iso;
+    const t = cam.target || [0,0,0];
+    const isoFlag = ($('chkIsolatePair') && $('chkIsolatePair').checked) ? 1 : 0;
+    const selKey = SELECTED ? (SELECTED.kind + ':' + (SELECTED.idx != null ? SELECTED.idx : '') + ':' + (SELECTED.item && (SELECTED.item.oid || SELECTED.item.name || SELECTED.item.shell_name || SELECTED.item.body_a || ''))) : '';
+    const pickKey = [
+      W, H, Math.round(q[0]*1e4), Math.round(q[1]*1e4), Math.round(q[2]*1e4), Math.round(q[3]*1e4),
+      Math.round((cam.panX||0)*1e4), Math.round((cam.panY||0)*1e4), Math.round((cam.zoom||1)*1e4),
+      Math.round(t[0]), Math.round(t[1]), Math.round(t[2]),
+      Math.round(expAmt*1e3), cam.explodeMode||'axial', isoFlag, isoFlag ? selKey : '', bodies.length
+    ].join('|');
+    try{
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
+      if(this._pickValidKey !== pickKey){
+        const mats = this.computeMatrices(cam, ob, W, H);
+        if(expAmt > 0.0001) this._ensureExplodeOffsets(cam.explodeMode || 'axial');
+        gl.viewport(0, 0, W, H); gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
         gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.useProgram(this.pickProg);
@@ -801,30 +948,35 @@ class ContactsGLViewer {
           const b = bodies[i];
           if(!b.tri_count) continue;
           if(visibleFn && !visibleFn(b)) continue;
+          if(expAmt > 0.0001 && b._expOff) gl.uniform3f(this.locP.uOffset, b._expOff[0]*expAmt, b._expOff[1]*expAmt, b._expOff[2]*expAmt);
+          else gl.uniform3f(this.locP.uOffset, 0, 0, 0);
           const id = i + 1;
           gl.uniform3f(this.locP.uPickCol, (id & 255) / 255.0, ((id >> 8) & 255) / 255.0, ((id >> 16) & 255) / 255.0);
           gl.drawElements(gl.TRIANGLES, b.tri_count * 3, gl.UNSIGNED_INT, b.tri_start * 12);
         }
-        const buf = new Uint8Array(sw * sh * 4);
-        gl.readPixels(sx, sy, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        let bestId = 0, bestDist2 = 1e9;
-        for(let dy = 0; dy < sh; dy++){
-          for(let dx = 0; dx < sw; dx++){
-            const off = (dy * sw + dx) * 4;
-            const id = buf[off] + (buf[off + 1] << 8) + (buf[off + 2] << 16);
-            if(id > 0 && id <= bodies.length){
-              const d2 = (sx + dx - px) * (sx + dx - px) + (sy + dy - py) * (sy + dy - py);
-              if(d2 < bestDist2){ bestDist2 = d2; bestId = id; }
-            }
+        this._pickValidKey = pickKey;
+      }
+      const buf = new Uint8Array(sw * sh * 4);
+      gl.readPixels(sx, sy, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      let bestId = 0, bestDist2 = 1e9;
+      for(let dy = 0; dy < sh; dy++){
+        for(let dx = 0; dx < sw; dx++){
+          const off = (dy * sw + dx) * 4;
+          const id = buf[off] + (buf[off + 1] << 8) + (buf[off + 2] << 16);
+          if(id > 0 && id <= bodies.length){
+            const d2 = (sx + dx - px) * (sx + dx - px) + (sy + dy - py) * (sy + dy - py);
+            if(d2 < bestDist2){ bestDist2 = d2; bestId = id; }
           }
         }
-        return bestId > 0 ? bodies[bestId - 1] : null;
-      }finally{
-        gl.disable(gl.SCISSOR_TEST);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
+      return bestId > 0 ? bodies[bestId - 1] : null;
+    }catch(e){
+      this._pickValidKey = '';
+      return null;
+    }finally{
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
-    return null;
   }
 }
 
@@ -846,10 +998,74 @@ let VISIBLE_MISSING = { shell: [], solid: [] };
 let HOTSPOT_HITS = [];
 let JOB_BUSY = false, _PROG_TIMER = null;
 
-const CAM = {
-  yaw: -0.62, pitch: 0.38, zoom: 1.0, panX: 0.0, panY: 0.0,
-  target: null, mode: 'solid', drag: false, dragMode: 'orbit', lx: 0, ly: 0, downX: 0, downY: 0,
+function _qNorm(q){ const l = Math.hypot(q[0],q[1],q[2],q[3]); return l > 1e-8 ? [q[0]/l,q[1]/l,q[2]/l,q[3]/l] : [0,0,0,1]; }
+function _qMul(a, b){
+  return [
+    a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+    a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+    a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
+    a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2],
+  ];
+}
+function _qAxisAngle(ux, uy, uz, rad){
+  const l = Math.hypot(ux, uy, uz);
+  if(l < 1e-8 || Math.abs(rad) < 1e-8) return [0,0,0,1];
+  const h = rad * 0.5, s = Math.sin(h) / l;
+  return [ux*s, uy*s, uz*s, Math.cos(h)];
+}
+function _qBasis(q){
+  const x=q[0], y=q[1], z=q[2], w=q[3];
+  const xx=x*x, yy=y*y, zz=z*z, xy=x*y, xz=x*z, yz=y*z, wx=w*x, wy=w*y, wz=w*z;
+  return {
+    rx0:1-2*(yy+zz), rx1:2*(xy-wz),   rx2:2*(xz+wy),
+    ry0:2*(xy+wz),   ry1:1-2*(xx+zz), ry2:2*(yz-wx),
+    rz0:2*(xz-wy),   rz1:2*(yz+wx),   rz2:1-2*(xx+yy),
+  };
+}
+const _PRESET_QUATS = {
+  iso: _qNorm(_qMul(_qAxisAngle(1, 0, 0, 0.42), _qAxisAngle(0, 1, 0, -0.62))),
+  bottom: _qNorm(_qMul(_qAxisAngle(1, 0, 0, -1.15), _qAxisAngle(0, 1, 0, -0.45))),
+  front: [0, 0, 0, 1],
+  side: _qNorm(_qAxisAngle(0, 1, 0, -Math.PI / 2)),
+  top: _qNorm(_qAxisAngle(1, 0, 0, Math.PI / 2)),
 };
+
+const CAM = {
+  quat: _PRESET_QUATS.iso.slice(), zoom: 1.0, panX: 0.0, panY: 0.0,
+  target: null, mode: 'solid', explode: 0.0, explodeMode: 'axial',
+  drag: false, dragMode: 'orbit', lx: 0, ly: 0, downX: 0, downY: 0,
+};
+let V3D_FULLSCREEN = false;
+function toggleFullscreen(force){
+  V3D_FULLSCREEN = (force !== undefined) ? !!force : !V3D_FULLSCREEN;
+  document.body.classList.toggle('mk-v3d-fs', V3D_FULLSCREEN);
+  const b = $('btnV3dFullscreen');
+  if(b) b.textContent = V3D_FULLSCREEN ? '退出全屏' : '全屏';
+  requestAnimationFrame(() => render3D());
+}
+function setExplodePct(val){
+  CAM.explode = Math.max(0, Math.min(1, Number(val || 0) / 100));
+  const rng = $('rngExplode'), lbl = $('lblExplode');
+  if(rng) rng.value = String(Math.round(CAM.explode * 100));
+  if(lbl) lbl.textContent = Math.round(CAM.explode * 100) + '%';
+  render3D();
+}
+function toggleExplodeMode(){
+  CAM.explodeMode = (CAM.explodeMode === 'radial') ? 'axial' : 'radial';
+  const b = $('btnExplodeMode');
+  if(b) b.textContent = (CAM.explodeMode === 'radial') ? '放射' : '六向';
+  render3D();
+}
+let V3D_DARK_BG = (function(){ try{ return localStorage.getItem('meshkit_v3d_bg') !== 'light'; }catch(e){ return true; } })();
+function applyBgTheme(redraw){
+  const st = $('c3dStage'), b = $('btnBgTheme');
+  if(st) st.classList.toggle('v3d-dark', !!V3D_DARK_BG);
+  if(b) b.textContent = V3D_DARK_BG ? '浅色画布' : '深色画布';
+  try{ localStorage.setItem('meshkit_v3d_bg', V3D_DARK_BG ? 'dark' : 'light'); }catch(e){}
+  if(redraw) render3D();
+}
+function toggleBgTheme(){ V3D_DARK_BG = !V3D_DARK_BG; applyBgTheme(true); }
+applyBgTheme(false);
 
 const TAG_META = {
   broken:             {label: '失效问号', cls: 'err'},
@@ -862,6 +1078,7 @@ const TAG_META = {
   zero_friction:      {label: '摩擦系数=0', cls: 'warn'},
   heavy_faces:        {label: '多面(≥25)', cls: 'info'},
   shell_no_thick:     {label: '壳厚未开', cls: 'info'},
+  expansion_gap:      {label: '预留膨胀间隙', cls: 'ok'},
 };
 const DELETE_SUGGEST_KEYS = ['broken', 'self_contact', 'partial_shell_edge', 'large_gap', 't_joint_face', 'duplicate'];
 const FALSE_KEYS = ['broken', 'self_contact', 'partial_shell_edge', 'large_gap', 't_joint_face', 'wide_scope', 'duplicate'];
@@ -929,7 +1146,7 @@ function focusCameraOnBbox(bb){
   CAM.target = _bbCenter(bb); CAM.panX = 0; CAM.panY = 0;
   CAM.zoom = Math.max(1.2, Math.min(12.0, fullSpan / Math.max(subSpan * 1.9, 1.0)));
 }
-function resetCamera(){ CAM.target = null; CAM.panX = 0; CAM.panY = 0; CAM.zoom = 1.0; CAM.yaw = -0.62; CAM.pitch = 0.38; render3D(); }
+function resetCamera(){ CAM.target = null; CAM.panX = 0; CAM.panY = 0; CAM.zoom = 1.0; CAM.quat = _PRESET_QUATS.iso.slice(); render3D(); }
 function setViewMode(m){
   CAM.mode = m;
   document.querySelectorAll('[data-vmode]').forEach(b => b.classList.toggle('active-mode', b.getAttribute('data-vmode') === m));
@@ -937,9 +1154,7 @@ function setViewMode(m){
 }
 function setPreset(p){
   CAM.panX = 0; CAM.panY = 0;
-  if(p==='iso'){CAM.yaw=-0.62;CAM.pitch=0.38;} else if(p==='front'){CAM.yaw=0;CAM.pitch=0.05;}
-  else if(p==='side'){CAM.yaw=Math.PI/2;CAM.pitch=0.05;} else if(p==='top'){CAM.yaw=0;CAM.pitch=1.48;}
-  else if(p==='bottom'){CAM.yaw=-0.45;CAM.pitch=-1.15;}
+  if(_PRESET_QUATS[p]) CAM.quat = _PRESET_QUATS[p].slice();
   render3D();
 }
 
@@ -1172,27 +1387,46 @@ function drawOverlay2D(mats){
         'rgba(66,24,18,0.92)', '#ff7b72', '#ffd6d6');
     }
   }else if(CONN_DATA && $('chkHotspots') && $('chkHotspots').checked){
-    // 全览模式：画出漏接触（洋红）和隔空误接触（琥珀）热点图钉，支持点击直达
+    // 按当前所选右侧标签页严格隔离显示：选「应接触未接触」只画漏连点，选「建议删除/误接触」只画对应筛选的误接触点，选「全部接触」不堆杂点
     const pins = [];
-    (CONN_DATA.shell_edge_gaps || []).slice(0, 20).forEach((sg, idx) => {
-      const c = _bbCenter(sg.edge_bb);
-      if(c) pins.push({c, col:'#ff2e63', ring:'#ffd6e2', kind:'shell_edge', item:sg, idx});
-    });
-    (CONN_DATA.missing_contacts || []).slice(0, 12).forEach((mc, idx) => {
-      const c = _bbCenter(_unionBbs(mc.bb_a, mc.bb_b));
-      if(c) pins.push({c, col:'#ff6b35', ring:'#ffe0c8', kind:'missing_solid', item:mc, idx});
-    });
-    const seenP = new Set();
-    for(const it of (CONN_DATA.contacts || [])){
-      if(it.suppressed) continue;
-      const iss = it.issues || [];
-      if(!(iss.includes('broken') || iss.includes('large_gap') || iss.includes('self_contact'))) continue;
-      const pk = [it.contact_body_str, it.target_body_str].sort().join('|');
-      if(seenP.has(pk)) continue;
-      seenP.add(pk);
-      const c = _bbCenter(_unionBbs(it.src_bb, it.tgt_bb));
-      if(c) pins.push({c, col: '#ffaa22', ring: '#fff3c4', kind: 'contact', item: it});
-      if(pins.length >= 48) break;
+    const bf = BODY_FILTER ? BODY_FILTER.name : '';
+    if(MAIN_TAB === 'missing'){
+      (CONN_DATA.shell_edge_gaps || []).forEach((sg, idx) => {
+        if(pins.length >= 28) return;
+        if(bf && sg.shell_name !== bf && sg.neighbor_body !== bf) return;
+        const c = _bbCenter(sg.edge_bb);
+        if(c) pins.push({c, col:'#ff2e63', ring:'#ffd6e2', kind:'shell_edge', item:sg, idx});
+      });
+      (CONN_DATA.missing_contacts || []).forEach((mc, idx) => {
+        if(pins.length >= 44) return;
+        if(bf && mc.body_a !== bf && mc.body_b !== bf) return;
+        const c = _bbCenter(_unionBbs(mc.bb_a, mc.bb_b));
+        if(c) pins.push({c, col:'#ff6b35', ring:'#ffe0c8', kind:'missing_solid', item:mc, idx});
+      });
+      (CONN_DATA.isolated || []).forEach((iso, idx) => {
+        if(pins.length >= 52) return;
+        if(bf && iso.name !== bf && iso.nearest_body !== bf) return;
+        const c = _bbCenter(iso.body_bb);
+        if(c) pins.push({c, col:'#f59e0b', ring:'#fef3c7', kind:'isolated', item:iso, idx});
+      });
+    }else if(MAIN_TAB === 'false'){
+      const seenP = new Set();
+      for(const it of (CONN_DATA.contacts || [])){
+        if(it.suppressed) continue;
+        if(bf && !contactMatchesBody(it, bf)) continue;
+        const iss = it.issues || [];
+        let match = false;
+        if(FALSE_FILTER === 'delete_suggest') match = iss.some(k => DELETE_SUGGEST_KEYS.includes(k));
+        else if(FALSE_FILTER === 'all_false') match = iss.some(k => FALSE_KEYS.includes(k));
+        else match = iss.includes(FALSE_FILTER);
+        if(!match) continue;
+        const pk = [it.contact_body_str, it.target_body_str].sort().join('|');
+        if(seenP.has(pk)) continue;
+        seenP.add(pk);
+        const c = _bbCenter(_unionBbs(it.src_bb, it.tgt_bb));
+        if(c) pins.push({c, col: '#ffaa22', ring: '#fff3c4', kind: 'contact', item: it});
+        if(pins.length >= 48) break;
+      }
     }
     for(const p of pins){
       const sp = proj(p.c[0], p.c[1], p.c[2]);
@@ -1224,10 +1458,18 @@ function drawOverlay2D(mats){
 (function bind3DEvents(){
   const cv = $('c3dGL');
   if(!cv) return;
+  let rafId = 0;
+  const scheduleRender = () => {
+    if(rafId) return;
+    rafId = requestAnimationFrame(() => { rafId = 0; render3D(); });
+  };
+  cv.style.cursor = 'grab';
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('mousedown', e => {
-    CAM.drag = true; CAM.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+    e.preventDefault();
+    CAM.drag = true; CAM.dragMode = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
     CAM.lx = e.clientX; CAM.ly = e.clientY; CAM.downX = e.clientX; CAM.downY = e.clientY;
+    cv.style.cursor = 'grabbing';
   });
   window.addEventListener('mousemove', e => {
     if(!CAM.drag) return;
@@ -1237,50 +1479,67 @@ function drawOverlay2D(mats){
       const h = Math.max(cv.clientHeight, 100);
       CAM.panX += (dx / h) * 2.0; CAM.panY -= (dy / h) * 2.0;
     }else{
-      CAM.yaw += dx * 0.009; CAM.pitch = Math.max(-1.54, Math.min(1.54, CAM.pitch + dy * 0.009));
+      const dist = Math.hypot(dx, dy);
+      if(dist > 0.01){
+        const refDim = Math.max(Math.min(cv.clientWidth || 400, cv.clientHeight || 400), 260);
+        const sens = (Math.PI * 1.45) / refDim;
+        const qDelta = _qAxisAngle(dy, dx, 0, dist * sens);
+        CAM.quat = _qNorm(_qMul(qDelta, CAM.quat));
+      }
     }
-    render3D();
+    scheduleRender();
   });
+  let hoverRaf = 0, lastHx = 0, lastHy = 0;
   cv.addEventListener('mousemove', e => {
     if(CAM.drag || !GL_VIEW || !MESH_DATA) return;
-    const rect = cv.getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    // 先检查是否悬停在热点图钉上
-    for(const h of HOTSPOT_HITS){
-      if(Math.hypot(mx - h.x, my - h.y) <= h.r){
-        cv.style.cursor = 'pointer';
+    lastHx = e.clientX; lastHy = e.clientY;
+    if(hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if(CAM.drag || !GL_VIEW || !MESH_DATA) return;
+      const rect = cv.getBoundingClientRect();
+      const mx = lastHx - rect.left, my = lastHy - rect.top;
+      if(mx < 0 || my < 0 || mx > rect.width || my > rect.height){
+        const tip = $('v3dHoverTip'); if(tip) tip.hidden = true;
+        if(HOVER_BODY !== null){ HOVER_BODY = null; render3D(); }
         return;
       }
-    }
-    if(!_HOVER_PICK_OK) return;
-    const now = performance.now();
-    if(now - _LAST_HOVER_TS < 75) return;
-    _LAST_HOVER_TS = now;
-    const t0 = performance.now();
-    const hit = GL_VIEW.pickBody(CAM, mx, my, isBodyVisible3D, 0);
-    if(performance.now() - t0 > 22) _HOVER_PICK_OK = false;
-    const nm = hit ? hit.name : null;
-    cv.style.cursor = hit ? 'pointer' : 'grab';
-    const tip = $('v3dHoverTip');
-    if(tip){
-      if(hit){
-        let extra = '';
-        if(CONN_DATA){
-          const st = getBodyRelatedStats(hit.name);
-          extra = `（${st.allContacts.length} 条接触` + ((st.shellGaps.length + st.solidMissing.length) ? ` / ${st.shellGaps.length + st.solidMissing.length} 漏连` : '') + ' · 单击筛选）';
-        }else{
-          extra = '（单击查关联接触）';
+      // 先检查是否悬停在热点图钉上
+      for(const h of HOTSPOT_HITS){
+        if(Math.hypot(mx - h.x, my - h.y) <= h.r){
+          cv.style.cursor = 'pointer';
+          return;
         }
-        tip.textContent = hit.name + extra;
-        tip.hidden = false;
-      }else{
-        tip.hidden = true;
       }
-    }
-    if(nm !== HOVER_BODY){
-      HOVER_BODY = nm;
-      render3D();
-    }
+      const hit = GL_VIEW.pickBody(CAM, mx, my, isBodyVisible3D, 2);
+      const nm = hit ? hit.name : null;
+      cv.style.cursor = hit ? 'pointer' : 'grab';
+      const tip = $('v3dHoverTip');
+      if(tip){
+        if(hit){
+          let extra = '';
+          if(CONN_DATA){
+            const st = getBodyRelatedStats(hit.name);
+            extra = `${st.allContacts.length} 条接触` + ((st.shellGaps.length + st.solidMissing.length) ? ` · ${st.shellGaps.length + st.solidMissing.length} 漏连` : '') + ' · 单击筛选';
+          }else{
+            extra = '单击查关联接触';
+          }
+          tip.innerHTML = `<b>${esc(hit.name)}</b><span class="ht-meta">${esc(extra)}</span>`;
+          tip.style.left = Math.min(window.innerWidth - 280, lastHx + 16) + 'px';
+          tip.style.top = Math.min(window.innerHeight - 40, lastHy + 16) + 'px';
+          tip.hidden = false;
+        }else{
+          tip.hidden = true;
+        }
+      }
+      if(nm !== HOVER_BODY){
+        HOVER_BODY = nm;
+        render3D();
+      }
+    });
+  });
+  window.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && V3D_FULLSCREEN) toggleFullscreen(false);
   });
   cv.addEventListener('mouseleave', () => {
     const tip = $('v3dHoverTip');
@@ -1294,6 +1553,7 @@ function drawOverlay2D(mats){
     if(!CAM.drag) return;
     const moved = Math.hypot(e.clientX - CAM.downX, e.clientY - CAM.downY);
     CAM.drag = false;
+    cv.style.cursor = 'grab';
     if(moved < 5 && e.button === 0){
       const rect = cv.getBoundingClientRect();
       const mx = e.clientX - rect.left, my = e.clientY - rect.top;
@@ -1307,6 +1567,7 @@ function drawOverlay2D(mats){
         if(best){
           if(best.kind === 'shell_edge'){ switchMainTab('missing'); selectShellGap(best.idx); }
           else if(best.kind === 'missing_solid'){ switchMainTab('missing'); selectSolidMissing(best.idx); }
+          else if(best.kind === 'isolated'){ switchMainTab('missing'); selectIsolated(best.item.name); }
           else if(best.kind === 'contact'){ switchMainTab('false'); selectContact(best.item.oid, true); }
           return;
         }
@@ -1321,10 +1582,21 @@ function drawOverlay2D(mats){
   });
   cv.addEventListener('wheel', e => {
     e.preventDefault();
-    CAM.zoom = Math.max(0.25, Math.min(25.0, CAM.zoom * (e.deltaY < 0 ? 1.14 : (1/1.14))));
-    render3D();
+    const rect = cv.getBoundingClientRect();
+    const aspect = Math.max(rect.width, 1) / Math.max(rect.height, 1);
+    const mx = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2.0 - 1.0;
+    const my = 1.0 - ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2.0;
+    const z0 = CAM.zoom || 1.0;
+    const dy = Math.max(-120, Math.min(120, e.deltaY));
+    const z1 = Math.max(0.25, Math.min(25.0, z0 * Math.exp(-dy * 0.0014)));
+    const k = z1 / z0;
+    CAM.panX = (CAM.panX || 0) * k + mx * aspect * (1.0 - k);
+    CAM.panY = (CAM.panY || 0) * k + my * (1.0 - k);
+    CAM.zoom = z1;
+    scheduleRender();
   }, {passive: false});
-  window.addEventListener('resize', () => render3D());
+  cv.addEventListener('dblclick', () => resetCamera());
+  window.addEventListener('resize', () => scheduleRender());
 })();
 
 /* ==================== 异步任务轮询 + 进度 + 中断 ==================== */
@@ -1418,6 +1690,44 @@ async function analyzeContacts(){
     if(CONN_DATA) renderAll();
     return;
   }
+  // 兜底兼容尚未重载旧版 bridge_agent.py 的 Mechanical 实例：对 Frictionless/Frictional/Rough 储罐膨胀预留间隙接触自动豁免误删
+  (function _normalizeExpansionGapContacts(d){
+    const nonlinTypes = new Set(['Frictionless', 'Frictional', 'Rough']);
+    const exemptOids = new Set();
+    const keepDeleteOids = new Set();
+    const keepLargeGapOids = new Set();
+    for(const c of (d.contacts || [])){
+      if(c.suppressed) continue;
+      if(nonlinTypes.has(c.contact_type)){
+        const iss = c.issues || [];
+        const hadLargeGap = iss.includes('large_gap');
+        c.issues = iss.filter(k => k !== 'large_gap' && k !== 'wide_scope' && k !== 't_joint_face');
+        if(hadLargeGap && !c.issues.includes('expansion_gap')) c.issues.push('expansion_gap');
+        if(!c.issues.some(k => DELETE_SUGGEST_KEYS.includes(k))){
+          c.delete_reason = '';
+          if(c.oid != null) exemptOids.add(c.oid);
+        }
+      }
+      if(c.oid != null){
+        if((c.issues || []).some(k => DELETE_SUGGEST_KEYS.includes(k))) keepDeleteOids.add(c.oid);
+        if((c.issues || []).includes('large_gap')) keepLargeGapOids.add(c.oid);
+      }
+    }
+    if(Array.isArray(d.large_gap_oids)) d.large_gap_oids = d.large_gap_oids.filter(id => keepLargeGapOids.has(id));
+    if(Array.isArray(d.delete_suggest_oids)) d.delete_suggest_oids = d.delete_suggest_oids.filter(id => keepDeleteOids.has(id));
+    if(d.summary){
+      d.summary.large_gap_contacts = keepLargeGapOids.size;
+      d.summary.delete_suggest_total = keepDeleteOids.size;
+      const falseSet = new Set(keepDeleteOids);
+      for(const c of (d.contacts || [])){
+        if(!c.suppressed && c.oid != null && (c.issues || []).includes('wide_scope')) falseSet.add(c.oid);
+      }
+      d.summary.false_contacts_total = falseSet.size;
+    }
+    if(Array.isArray(d.findings) && keepLargeGapOids.size === 0){
+      d.findings = d.findings.filter(f => !(f && f.title && String(f.title).includes('隔空粘连')));
+    }
+  })(r);
   CONN_DATA = r;
   // 清理已不存在的勾选 ID
   const validOids = new Set((r.contacts || []).map(x => x.oid));
@@ -1458,6 +1768,16 @@ function switchMainTab(k){
   MAIN_TAB = k;
   document.querySelectorAll('.main-tabs .mtab').forEach(b => b.classList.toggle('active', b.getAttribute('data-mtab') === k));
   ['missing','false','all'].forEach(t => { const el = $('pane_' + t); if(el) el.classList.toggle('active', t === k); });
+  // 切换标签时，如果之前定位的是另一标签页的单项，自动切回本页全览并立即刷新对应异常热点
+  if(SELECTED && SELECTED.kind !== 'body'){
+    const isMissSel = (SELECTED.kind === 'shell_edge' || SELECTED.kind === 'missing_solid' || SELECTED.kind === 'isolated');
+    const isContSel = (SELECTED.kind === 'contact');
+    if((k === 'missing' && isContSel) || (k === 'false' && isMissSel) || (k === 'all' && isMissSel)){
+      SELECTED = BODY_FILTER ? {kind: 'body', item: BODY_FILTER} : null;
+      renderInspector();
+    }
+  }
+  render3D();
 }
 
 function renderBodyFilterBanner(){
@@ -1858,7 +2178,7 @@ function renderFalseFilters(){
     `<button type="button" class="chip ${FALSE_FILTER===k?'active':''}" onclick="setFalseFilter('${k}')">${esc(lbl)}</button>`
   ).join('');
 }
-function setFalseFilter(k){ FALSE_FILTER = k; renderFalseFilters(); renderFalseTable(); }
+function setFalseFilter(k){ FALSE_FILTER = k; renderFalseFilters(); renderFalseTable(); render3D(); }
 
 function _updateBatchBars(){
   const n = CHECKED_OIDS.size;

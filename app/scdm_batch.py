@@ -13,6 +13,7 @@
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -222,20 +223,41 @@ def collect_bodies(part):
     return out
 
 
+def _body_is_suppressed(b):
+    """以 SpaceClaim 界面真实的实例级 IsSuppressed 为准（避免已取消抑制但 Master.IsSuppressed 残留 True 导致误判）"""
+    if hasattr(b, "IsSuppressed"):
+        try:
+            if bool(b.IsSuppressed):
+                return True
+        except Exception:
+            pass
+    else:
+        try:
+            m = getattr(b, "Master", None)
+            if m is not None and hasattr(m, "IsSuppressed") and bool(m.IsSuppressed):
+                return True
+        except Exception:
+            pass
+    cur = b
+    for _ in range(12):
+        try:
+            p = getattr(cur, "Parent", None)
+        except Exception:
+            p = None
+        if p is None:
+            break
+        try:
+            if hasattr(p, "IsSuppressed") and bool(p.IsSuppressed):
+                return True
+        except Exception:
+            pass
+        cur = p
+    return False
+
+
 def body_info(path, b, api, idx=0, skip_suppressed=False):
     info = {"index": idx, "name": u"%s" % (b.Name or u""), "path": path}
-    sup = False
-    try:
-        m = getattr(b, "Master", None)
-        if m is not None:
-            sup = bool(m.IsSuppressed)
-        else:
-            sup = bool(b.IsSuppressed)
-    except Exception:
-        try:
-            sup = bool(b.IsSuppressed)
-        except Exception:
-            sup = False
+    sup = _body_is_suppressed(b)
     info["suppressed"] = sup
     if sup and skip_suppressed:
         info["volume_mm3"] = None
@@ -282,10 +304,13 @@ def body_info(path, b, api, idx=0, skip_suppressed=False):
     except Exception:
         err = (u"%s" % traceback.format_exc())[-200:]
     if bb:
-        info["dims"] = [round(bb["max"][i] - bb["min"][i], 2) for i in range(3)]
-        info["center"] = [round((bb["max"][i] + bb["min"][i]) / 2.0, 2) for i in range(3)]
-        info["bbox"] = {"min": [round(v, 2) for v in bb["min"]],
-                        "max": [round(v, 2) for v in bb["max"]]}
+        def _nz(v):
+            r = round(float(v), 2)
+            return 0.0 if r == 0.0 else r
+        info["dims"] = [_nz(bb["max"][i] - bb["min"][i]) for i in range(3)]
+        info["center"] = [_nz((bb["max"][i] + bb["min"][i]) / 2.0) for i in range(3)]
+        info["bbox"] = {"min": [_nz(v) for v in bb["min"]],
+                        "max": [_nz(v) for v in bb["max"]]}
     else:
         info["dims"] = None
         info["center"] = None
@@ -667,33 +692,612 @@ def _classify_rebar_tank_container_part(it):
     return None
 
 
+CAT_ELEC = u"电气与控制组件（建议抑制）"
+CAT_PIPE = u"管路阀门与接口附件（建议抑制）"
+CAT_FAN = u"风机百叶窗与门锁附件（建议抑制）"
+CAT_GASK = u"密封垫与隔震胶垫（建议抑制）"
+CAT_FAST = u"紧固件螺栓与小五金（建议抑制）"
+CAT_SUB = u"次级小支架与非承力杂件（建议抑制）"
+# 储罐接管法兰与人孔接口统一并入「管路阀门与接口附件」，避免同一处法兰接头（储罐侧法兰+垫片+管路法兰）拆成两组
+CAT_TNOZ = CAT_PIPE
+
+CAT_CORNER = u"核心边界 · 集装箱角件"
+CAT_FRAME = u"主承力框架 · 梁柱与底板"
+CAT_TANK = u"核心载荷 · 储罐本体与包钢壳"
+CAT_SUPP = u"承力支架 · 储罐限位与电堆支撑"
+CAT_WALL = u"箱体围护 · 侧壁板与门框"
+CAT_ROOF = u"顶盖结构 · 顶板与顶板框（可选抑制）"
+CAT_OTHER = u"其他待确认组件"
+
+_GENERIC_PART_NAMES = set([
+    u"", u"实体", u"固体", u"体", u"壳", u"块", u"面", u"中面",
+    u"solid", u"body", u"part", u"surface", u"midsurface", u"曲面", u"表面",
+    u"component", u"组件", u"零件", u"装配体", u"assembly", u"root",
+    u"default", u"imported", u"object", u"mesh", u"sheet", u"shell",
+])
+
+_GENERIC_ROOT_RE = re.compile(
+    r"(?i)^(实体|固体|体|壳体|曲面|表面|中面|零件|组件|装配体|solid|body|part|surface|midsurface|shell|sheet|component|imported|object|mesh)[\s_\-#]*\d*$"
+)
+
+_STEEL_PROFILE_KWS = (
+    u"6728", u"706-", u"707-", u"11263", u"方管", u"矩形管", u"槽钢", u"角钢", u"工字钢", u"h型钢",
+)
+
+
+def _is_nonsemantic_name(tok):
+    """判断清理后的名称是否为无语义通用名（固体1/Solid112）或中文STEP乱码名（___/____-___/____1/N）"""
+    s = (tok or u"").strip()
+    if not s:
+        return True
+    sl = s.lower()
+    if sl in _GENERIC_PART_NAMES or _GENERIC_ROOT_RE.match(sl):
+        return True
+    # 剥离下划线、连字符、斜杠、括号、空白与数字后，若剩余有效字母/汉字不足 2 个，视为乱码/无语义名
+    meaningful = re.sub(r"[\s_\-/\\\(\)\[\]\{\}<>0-9\.\,\+#\*×:]+", u"", s)
+    if len(meaningful) < 2:
+        return True
+    return False
+
+
+def _clean_family_token(raw):
+    """标准化单个零件/组件名称，去除实例编号、镜像/阵列副本后缀与扩展名"""
+    s = (raw or u"").strip()
+    if not s:
+        return u""
+    # 去掉常见 CAD 扩展名与 SpaceClaim 自动后缀 __X2_xxxx_X0_
+    s = re.sub(r"__X\d+_[0-9a-fA-F]+_X\d+_?", u"", s)
+    s = re.sub(r"(?i)\.(step|stp|igs|iges|sldprt|sldasm|prt|asm|scdoc|x_t|sat)\b", u"", s)
+    # 去掉前缀「镜向/镜像/Mirror」以使对称件归入同一家族
+    s = re.sub(r"(?i)^(镜向|镜像|mirror[\s_\-]*)", u"", s)
+    # 循环剥离尾部的实例序号：(1)、[2]、_01、-3、#4、空格+纯数字、Copy/副本
+    for _ in range(4):
+        ns = re.sub(r"(?i)(\s*[\(\[（【]\s*\d+\s*[\)\]）】]|\s*[_\-#]\s*\d+|\s+\d+|[\s_\-]*(copy|副本|实例|instance)\d*)$", u"", s).strip()
+        if ns == s:
+            break
+        s = ns
+    # 仅保留简短规范小写
+    s = re.sub(r"\s+", u" ", s).strip()
+    return s
+
+
+def _norm_part_family(it):
+    """提取稳定家族键：同家族零件必归同一组；无名纯「实体/固体」或STEP乱码名按几何三向尺寸归组，绝不混并无关实体"""
+    path = (it.get("path") or u"").replace(u"\\", u"/")
+    segs = [x.strip() for x in path.split(u"/") if x.strip()]
+    top_seg = u""
+    if len(segs) >= 2:
+        # 若顶层是项目总装目录（如 钢筋储罐_xxx / General_Assembly），取第二层作为功能分区上下文
+        s0 = segs[0]
+        if len(segs) >= 3 and (u"总装" in s0 or u"assembly" in s0.lower() or u"储罐_" in s0 or u"集装箱" in s0):
+            top_seg = segs[1]
+        else:
+            top_seg = s0
+    elif len(segs) == 1:
+        s0 = segs[0]
+        if not (u"总装" in s0 or u"assembly" in s0.lower() or _is_nonsemantic_name(s0)):
+            top_seg = s0
+
+    raw_name = (it.get("name") or u"").strip()
+    cand = _clean_family_token(raw_name)
+    if _is_nonsemantic_name(cand):
+        # 往父级路径回溯查找有意义的组件名
+        cand = u""
+        for seg in reversed(segs[:-1] if segs else []):
+            t = _clean_family_token(seg)
+            if not _is_nonsemantic_name(t):
+                cand = t
+                break
+
+    dims = it.get("dims")
+    if cand and not _is_nonsemantic_name(cand):
+        cl = cand.lower()
+        # 国标/通用型钢（方管/槽钢/工字钢）常被截成 13m 主纵梁与 100mm 短支耳，按长度档位分族避免跨尺度硬并
+        if dims and len(dims) == 3 and _match_any_kw(cl, _STEEL_PROFILE_KWS):
+            max_d = max([float(x) for x in dims])
+            tier = u"L" if max_d >= 1500.0 else (u"M" if max_d >= 550.0 else u"S")
+            return (top_seg.lower(), cl, tier)
+        return (top_seg.lower(), cl)
+
+    # 无名/乱码几何体：按 2mm 量化排序尺寸形成几何同族键（同尺寸必归同一组，绝不把 13m 梁与 20mm 卡子混为一族）
+    if dims and len(dims) == 3:
+        sd = sorted([float(x) for x in dims])
+        q = tuple([int(round(v / 2.0) * 2) for v in sd])
+        return (u"__dim__", q)
+    return (u"__anon__", id(it))
+
+
+def _match_any_kw(txt, kws):
+    for kw in kws:
+        if kw in txt:
+            return True
+    return False
+
+
+_CORNER_CASTING_KWS = (
+    u"角件", u"角块", u"顶角件", u"底角件", u"上角件", u"下角件",
+    u"corner casting", u"corner fitting", u"corner block", u"iso corner", u"iso1161", u"iso 1161",
+    u"casting_lb", u"casting_rb", u"casting_lt", u"casting_rt", u"casting_l", u"casting_r", u"_casting",
+)
+
+
+def _is_corner_casting_name(it):
+    """强规则：只要零件名或最末两级组件名含角件/角块/Corner Casting，无论位于哪个目录都必须单独成组"""
+    name_l = (it.get("name") or u"").strip().lower()
+    path_raw = (it.get("path") or u"").replace(u"\\", u"/")
+    segs = [s.strip().lower() for s in path_raw.split(u"/") if s.strip()]
+    leaf_l = u"/".join(segs[-2:] + [name_l])
+    return _match_any_kw(leaf_l, _CORNER_CASTING_KWS)
+
+
+def _cluster_coords_1d(vals, tol=80.0):
+    if not vals:
+        return []
+    sv = sorted(vals)
+    clusters = [[sv[0]]]
+    for v in sv[1:]:
+        if abs(v - clusters[-1][-1]) <= tol:
+            clusters[-1].append(v)
+        else:
+            clusters.append([v])
+    return [sum(c) / float(len(c)) for c in clusters]
+
+
+def _detect_corner_casting_ids(infos):
+    """无论角件藏在哪个装配目录、甚至完全无名纯「实体」，通过「语义 + 4/8角矩形点阵几何」双通道 100% 单独识别角件"""
+    corner_ids = set()
+    # 1) 语义通道：最高优先级，无视所在目录
+    for it in infos:
+        if _is_corner_casting_name(it):
+            corner_ids.add(id(it))
+
+    # 2) 几何通道：识别标准/非标集装箱角件块（约 118~178mm 铸钢块，4角或8角呈大跨度矩形角点分布，不受外挂风罩/空调影响）
+    buckets = {}
+    for it in infos:
+        if id(it) in corner_ids:
+            continue
+        dims = it.get("dims")
+        cen = it.get("center")
+        if not dims or not cen:
+            continue
+        sd = sorted([float(x) for x in dims])
+        vol = float(it.get("volume_mm3") or 0.0)
+        bbv = max(sd[0] * sd[1] * sd[2], 1.0)
+        fill = vol / bbv
+        if 90.0 <= sd[0] <= 175.0 and 135.0 <= sd[1] <= 220.0 and 155.0 <= sd[2] <= 280.0 and vol >= 7.5e5 and 0.20 <= fill <= 0.92:
+            q = (int(round(sd[0] / 6.0)), int(round(sd[1] / 6.0)), int(round(sd[2] / 6.0)))
+            if q not in buckets:
+                buckets[q] = []
+            buckets[q].append(it)
+
+    for q, cands in buckets.items():
+        if len(cands) < 4 or len(cands) > 16:
+            continue
+        cx = _cluster_coords_1d([it["center"][0] for it in cands], tol=90.0)
+        cy = _cluster_coords_1d([it["center"][1] for it in cands], tol=90.0)
+        cz = _cluster_coords_1d([it["center"][2] for it in cands], tol=90.0)
+        # 角件应集中在至多 2 层 X、2 层 Y、2 层 Z 的箱体角点上，且至少两向跨度 >= 1400mm
+        if len(cx) <= 2 and len(cy) <= 2 and len(cz) <= 2:
+            spans_c = [
+                (cx[-1] - cx[0]) if len(cx) == 2 else 0.0,
+                (cy[-1] - cy[0]) if len(cy) == 2 else 0.0,
+                (cz[-1] - cz[0]) if len(cz) == 2 else 0.0,
+            ]
+            large_axes = sum(1 for sp in spans_c if sp >= 1400.0)
+            if large_axes >= 2:
+                for it in cands:
+                    corner_ids.add(id(it))
+
+    return corner_ids
+
+
+def _semantic_classify_part(it):
+    """第一层：基于装配路径与零件名称的工程语义分类（返回 (category, priority) 或 (None, 0)）"""
+    if _is_corner_casting_name(it):
+        return (CAT_CORNER, 110)
+    name_raw = (it.get("name") or u"").strip()
+    path_raw = (it.get("path") or u"").replace(u"\\", u"/")
+    name_l = name_raw.lower()
+    path_l = path_raw.lower()
+    segs = [s.strip() for s in path_raw.split(u"/") if s.strip()]
+    segs_l = [s.lower() for s in segs]
+
+    # ---------- A0. 强零件语义直判（优先于非承力旧目录前缀，避免「触摸屏法兰板」「接线盒门板」「Manhole cover」被旧目录带偏） ----------
+    _strong_elec_leaf = (
+        u"触摸屏", u"触控屏", u"接线盒", u"控制柜", u"配电柜", u"配电箱", u"汇流箱",
+        u"monitor", u"plc", u"hmi",
+    )
+    if _match_any_kw(name_l, _strong_elec_leaf):
+        return (CAT_ELEC, 105)
+    if _match_any_kw(name_l, (u"人孔", u"manhole")):
+        return (CAT_TNOZ, 105)
+
+    # ---------- A. 强语义：已知整理过的功能目录（严格前缀/明确目录名匹配，绝不误伤零件号子串） ----------
+    _leaf_gask_kws = (
+        u"密封垫", u"橡胶", u"隔震", u"减震", u"胶垫", u"垫圈", u"密封条", u"密封圈",
+        u"gasket", u"rubber", u"spacer", u"o-ring", u"oring", u"damper", u"isolator", u"sealing",
+    )
+    for seg, sl in zip(segs, segs_l):
+        if sl.startswith(u"01a_") or sl.startswith(u"01d_") or sl.startswith(u"01b_") or u"储罐内层" in sl or u"储罐外层" in sl or u"包钢壳体" in sl or u"强化钢筋" in sl:
+            return (CAT_TANK, 100)
+        if sl.startswith(u"01c_") or u"储罐接管" in sl or u"人孔接口" in sl:
+            return (CAT_TNOZ, 100)
+        if sl.startswith(u"02_") or u"储罐限位" in sl or u"承托件" in sl or (sl.startswith(u"04_") and (u"电堆" in sl or u"支撑" in sl)):
+            return (CAT_SUPP, 100)
+        if sl.startswith(u"03a_") or u"主骨架" in sl or u"主框架" in sl:
+            return (CAT_FRAME, 100)
+        if sl.startswith(u"03b_") or u"侧壁板" in sl or sl.startswith(u"05b_") or u"大门与侧门" in sl or u"门框与承力罩" in sl:
+            return (CAT_WALL, 100)
+        if sl.startswith(u"03c_") or sl.startswith(u"03d_") or sl.startswith(u"05a_") or u"顶板框" in sl or u"顶部横撑" in sl:
+            return (CAT_ROOF, 100)
+        if sl.startswith(u"06_") or u"管路阀门" in sl or u"泵阀" in sl:
+            return (CAT_PIPE, 100)
+        if sl.startswith(u"07_") or u"电气柜" in sl or u"电气总装" in sl or u"控制盒" in sl:
+            return (CAT_ELEC, 100)
+        if sl.startswith(u"08_") or u"风机百叶" in sl or u"门板门锁" in sl or u"fan module" in sl:
+            return (CAT_FAN, 100)
+        if sl.startswith(u"09_") or u"紧固件螺栓" in sl or u"紧固件与销钉" in sl or u"门五金" in sl:
+            return (CAT_FAST, 100)
+        if sl.startswith(u"10_") or u"次级支架密封垫" in sl:
+            # 10_ 目录同时包含次级支架与橡胶隔震垫，按零件名精细拆分
+            if _match_any_kw(name_l, _leaf_gask_kws):
+                return (CAT_GASK, 100)
+            return (CAT_SUB, 100)
+        if sl.startswith(u"11_") or u"次级管卡" in sl or u"次级小支架" in sl or u"非承力杂件" in sl:
+            return (CAT_SUB, 100)
+
+    # ---------- B. 旧版 10ft 集装箱特定节点兼容 ----------
+    if u"10 ft frame higher" in path_l:
+        if any(k in path_l for k in (u"corner casting", u"corner fitting", u"角件")):
+            return (CAT_CORNER, 110)
+        if any(k in path_l for k in (u"corner post", u"bottom side rail", u"top side rail",
+                                     u"bottom cross", u"floor", u"front bottom", u"rear sill", u"header",
+                                     u"主纵梁", u"角柱", u"底横梁", u"底板")):
+            return (CAT_FRAME, 95)
+        if any(k in path_l for k in (u"roof", u"顶板")):
+            return (CAT_ROOF, 95)
+        if any(k in path_l for k in (u"hinge", u"lock", u"cam", u"handle", u"retainer", u"keeper", u"gasket",
+                                     u"门锁", u"铰链", u"锁杆", u"密封")):
+            return (CAT_FAN, 95)
+        if any(k in path_l for k in (u"side panel", u"front panel", u"door", u"wall", u"侧板", u"门板", u"端板")):
+            return (CAT_WALL, 95)
+
+    # ---------- C. 通用跨模型工程语义关键词（先细颗粒特征，再泛化特征） ----------
+    # 去掉总装顶层文件名噪音（例如模型名含「储罐」「集装箱」导致所有子零件误命中储罐/箱体）
+    local_segs = segs[1:] if len(segs) >= 2 else segs
+    local_l = (u"/".join(local_segs) + u"/" + name_raw).lower()
+    # 仅取最末两级（组件名 + 体名）做最精准语义判别
+    leaf_l = (u"/".join(segs[-2:]) + u"/" + name_raw).lower()
+
+    # 1) 紧固件（高置信度，仅匹配明确紧固件词/紧固件国标号，绝不把 GB/T 6728 方管或 GB/T 707 槽钢误判为紧固件！）
+    fast_kws = (
+        u"螺栓", u"螺母", u"螺钉", u"螺丝", u"垫片", u"平垫", u"弹垫", u"销钉", u"铆钉", u"卡簧",
+        u"紧固件", u"螺柱", u"牙条", u"抱箍螺丝", u"自攻",
+        u"bolt", u"screw", u"washer", u"stud", u"rivet", u"fastener", u"circlip", u"dowel",
+        u"gb/t 578", u"gb/t578", u"gb578", u"gb_578", u"gb/t 70", u"gb/t70", u"gb70",
+        u"gb/t 617", u"gb/t617", u"gb617", u"gb/t 93", u"gb/t 95", u"gb/t 97",
+        u"gb/t 818", u"gb/t 819", u"gb/t 898", u"gb/t 119",
+        u"din9", u"din125", u"din127", u"iso4014", u"iso4017", u"iso4032", u"iso7089",
+    )
+    if _match_any_kw(leaf_l, fast_kws) or re.search(r"(^|[\s_\-/])(nut|pin|m[3-9]|m1[0-9]|m2[0-4])([\s_\-/x×]|$)", leaf_l):
+        return (CAT_FAST, 90)
+
+    # 2) 密封垫与隔震胶垫
+    gask_kws = (
+        u"密封垫", u"橡胶垫", u"隔震垫", u"减震垫", u"胶垫", u"硅胶垫", u"四氟垫", u"垫圈",
+        u"o型圈", u"密封圈", u"密封条", u"隔热垫", u"绝缘垫",
+        u"gasket", u"rubber", u"spacer", u"o-ring", u"oring", u"damper", u"isolator", u"sealing",
+    )
+    if _match_any_kw(leaf_l, gask_kws):
+        return (CAT_GASK, 88)
+
+    # 3) 储罐接管与人孔附件（先于泛管路）
+    tnoz_kws = (
+        u"人孔", u"接管", u"视镜", u"液位口", u"排空口", u"进液口", u"出液口", u"溢流口", u"呼吸阀口",
+        u"manhole", u"nozzle", u"sight glass",
+    )
+    if _match_any_kw(local_l, tnoz_kws):
+        return (CAT_TNOZ, 88)
+
+    # 4) 次级小支架/管卡（先于管路和主支架，防止「U型管支架」「管夹」误进管路或承力主支架）
+    sub_kws = (
+        u"u型管支架", u"管卡", u"管夹", u"管箍", u"抱箍", u"线槽", u"桥架", u"扎带", u"卡扣", u"卡座",
+        u"铭牌", u"标牌", u"指示牌", u"警示", u"护套", u"端盖", u"封头小", u"装饰", u"小支架", u"仪表架",
+        u"saddle band", u"pipe clamp", u"u-bolt", u"cable tray", u"clip", u"nameplate", u"label",
+    )
+    if _match_any_kw(local_l, sub_kws):
+        return (CAT_SUB, 86)
+
+    # 5) 电气与控制组件（注意：绝不把集装箱型号代码 1000C4 / 40GP / 10FT 误判为电气！）
+    elec_kws = (
+        u"电气", u"电控", u"控制柜", u"配电柜", u"配电箱", u"接线盒", u"控制盒", u"汇流箱", u"端子",
+        u"断路器", u"接触器", u"继电器", u"空开", u"开关", u"按钮", u"急停", u"指示灯", u"报警",
+        u"传感器", u"变送器", u"液位计", u"压力表", u"流量计", u"温度计", u"仪表", u"显示器", u"触摸屏",
+        u"电缆", u"线束", u"导轨", u"母排", u"铜排", u"逆变器", u"pcs", u"bms", u"ems", u"plc", u"hmi",
+        u"ups", u"电源", u"变压器", u"电抗器", u"电容", u"电阻", u"熔断器", u"照明", u"灯具", u"插座",
+        u"消防", u"烟感", u"温感", u"摄像头", u"监控", u"空调", u"冷水机", u"换热器控制",
+        u"electrical", u"cabinet", u"enclosure", u"junction", u"terminal", u"breaker", u"relay",
+        u"sensor", u"meter", u"gauge", u"monitor", u"screen", u"display", u"cable", u"wire", u"harness",
+        u"busbar", u"inverter", u"converter", u"transformer", u"switch", u"lamp", u"light", u"alarm",
+        u"detector", u"control box", u"din rail",
+    )
+    if _match_any_kw(local_l, elec_kws):
+        return (CAT_ELEC, 86)
+
+    # 6) 风机、百叶窗与门锁附件
+    fan_kws = (
+        u"风机", u"风扇", u"排风扇", u"百叶", u"风口", u"风阀", u"风罩", u"防雨罩", u"过滤网", u"防尘网",
+        u"门锁", u"锁杆", u"锁具", u"锁座", u"铰链", u"合页", u"门把手", u"拉手", u"门挡", u"闭门器",
+        u"fan", u"blower", u"louver", u"louvre", u"grille", u"vent", u"hood", u"shutter",
+        u"hinge", u"latch", u"cam lock", u"lock rod", u"handle", u"door stop",
+    )
+    if _match_any_kw(local_l, fan_kws):
+        return (CAT_FAN, 86)
+
+    # 7) 管路、阀门与泵阀设备
+    pipe_kws = (
+        u"upvc", u"pvc", u"pph", u"pvdf", u"u型管", u"管路", u"管道", u"水管", u"气管", u"液管",
+        u"弯头", u"三通", u"四通", u"大小头", u"异径", u"法兰", u"活接", u"由壬", u"接头", u"软管",
+        u"波纹管", u"阀门", u"球阀", u"蝶阀", u"止回阀", u"闸阀", u"截止阀", u"电磁阀", u"安全阀",
+        u"隔膜阀", u"排污阀", u"放空阀", u"循环泵", u"磁力泵", u"隔膜泵", u"水泵", u"泵体", u"泵组",
+        u"过滤器", u"换热器", u"板换", u"集液管", u"分液管", u"管件",
+        u"pipe", u"tube", u"elbow", u"tee", u"flange", u"valve", u"pump", u"hose", u"manifold",
+        u"coupling", u"union", u"reducer", u"fitting", u"nipple", u"strainer", u"filter", u"exchanger",
+    )
+    if _match_any_kw(local_l, pipe_kws):
+        return (CAT_PIPE, 85)
+
+    # 8) 核心承力：储罐本体与包钢壳
+    tank_kws = (
+        u"储罐体", u"罐体", u"电解液罐", u"pe壳", u"包钢壳", u"储罐内", u"储罐外", u"主储罐", u"强化钢筋",
+        u"tank shell", u"tank body", u"main tank", u"vessel", u"rebar",
+    )
+    if _match_any_kw(leaf_l, tank_kws):
+        return (CAT_TANK, 85)
+
+    # 9) 承力支架：储罐限位与电堆支撑
+    supp_kws = (
+        u"罐限位", u"限位支架", u"限位板", u"限位块", u"电堆支架", u"电堆固定", u"电堆架", u"电堆底座",
+        u"主支撑", u"承重架", u"承托", u"鞍座", u"储罐座", u"支撑架", u"设备支架", u"电池架", u"机架",
+        u"stack frame", u"stack support", u"tank support", u"cradle", u"saddle", u"pedestal",
+        u"battery rack", u"equipment rack",
+    )
+    if _match_any_kw(local_l, supp_kws):
+        return (CAT_SUPP, 84)
+
+    # 10) 主承力框架：梁柱与底板（角件已单独成组）
+    frame_kws = (
+        u"主骨架", u"主框架", u"主梁", u"纵梁", u"底横梁", u"端横梁", u"角柱", u"立柱",
+        u"承重底板", u"底架", u"底座框架", u"底梁", u"门槛梁", u"门眉", u"工字钢", u"槽钢", u"h型钢",
+        u"corner post", u"side rail", u"cross member", u"bottom beam", u"floor plate",
+        u"main frame", u"base frame", u"column", u"i-beam", u"h-beam",
+    )
+    if _match_any_kw(local_l, frame_kws):
+        return (CAT_FRAME, 84)
+
+    # 11) 顶盖结构：顶板与顶板框（可选抑制）
+    roof_kws = (
+        u"顶板", u"顶盖", u"顶框", u"顶部横撑", u"顶横梁", u"上顶",
+        u"roof", u"top panel", u"ceiling",
+    )
+    if _match_any_kw(local_l, roof_kws):
+        return (CAT_ROOF, 82)
+
+    # 12) 箱体围护：侧壁板与门框
+    wall_kws = (
+        u"侧壁板", u"侧板", u"端板", u"波纹板", u"大门", u"侧门", u"门板", u"门框", u"围板", u"隔断板",
+        u"side panel", u"end wall", u"corrugated", u"door frame", u"door panel", u"wall panel",
+    )
+    if _match_any_kw(local_l, wall_kws):
+        return (CAT_WALL, 82)
+
+    return (None, 0)
+
+
+def _geometry_classify_container_part(it, overall_bbox, up_axis, long_axis, short_axis):
+    """第二层：无明确名称时的纯几何工程兜底分类（同时兼容 Y-up / Z-up 任意集装箱坐标系）"""
+    dims = it.get("dims")
+    cen = it.get("center")
+    bb = it.get("bbox")
+    if not dims or not cen or not bb:
+        return CAT_OTHER
+
+    sd = sorted([float(x) for x in dims])
+    vol = float(it.get("volume_mm3") or 0.0)
+    bmin = overall_bbox["min"]
+    bmax = overall_bbox["max"]
+    span_u = max(bmax[up_axis] - bmin[up_axis], 1.0)
+    span_l = max(bmax[long_axis] - bmin[long_axis], 1.0)
+    span_s = max(bmax[short_axis] - bmin[short_axis], 1.0)
+    max_span = max(span_u, span_l, span_s, 1.0)
+
+    # 1) 紧固件与微小五金
+    if _is_small_hardware(it, expanded=True):
+        return CAT_FAST
+
+    # 2) 大型储罐/核心重载本体
+    if vol >= 8e7 and sd[0] >= 450.0 and sd[1] >= 1200.0 and sd[2] >= 1500.0:
+        return CAT_TANK
+
+    # 3) 八角角件（位于整箱八个外角附近、100~280mm 厚实铸钢方体 -> 单独成组）
+    near_u_end = (cen[up_axis] - bmin[up_axis]) <= 360.0 or (bmax[up_axis] - cen[up_axis]) <= 360.0
+    near_l_end = (cen[long_axis] - bmin[long_axis]) <= 460.0 or (bmax[long_axis] - cen[long_axis]) <= 460.0
+    near_s_end = (cen[short_axis] - bmin[short_axis]) <= 460.0 or (bmax[short_axis] - cen[short_axis]) <= 460.0
+    if near_u_end and near_l_end and near_s_end and 95.0 <= sd[0] <= 180.0 and 140.0 <= sd[2] <= 290.0 and vol >= 8e5:
+        return CAT_CORNER
+
+    # 4) 波纹板、中面壳体或大面积箱体围护板/顶板/底板
+    is_shell_mid = (vol <= 1.0 and sd[2] >= 500.0 and sd[1] >= 250.0)
+    near_top = (bmax[up_axis] - bb["max"][up_axis]) <= 280.0 and dims[up_axis] <= 280.0
+    near_bot = (bb["min"][up_axis] - bmin[up_axis]) <= 280.0 and dims[up_axis] <= 280.0
+    near_side = (
+        ((bb["min"][short_axis] - bmin[short_axis]) <= 260.0 or (bmax[short_axis] - bb["max"][short_axis]) <= 260.0)
+        and dims[short_axis] <= 260.0
+    )
+    near_end = (
+        ((bb["min"][long_axis] - bmin[long_axis]) <= 260.0 or (bmax[long_axis] - bb["max"][long_axis]) <= 260.0)
+        and dims[long_axis] <= 260.0
+    )
+
+    # 底板/承重钢板（含实心钢板与零体积中面）
+    if near_bot and sd[0] <= 120.0 and sd[1] >= 0.40 * span_s and sd[2] >= 0.35 * span_l:
+        return CAT_FRAME
+    # 顶板/顶盖板
+    if near_top and sd[0] <= 140.0 and sd[1] >= 0.35 * span_s and sd[2] >= 0.35 * span_l:
+        return CAT_ROOF
+    # 波纹侧壁/端壁板与隔断波纹中面（兼容 96~130mm 深波纹板与零体积 Midsurface 壳体）
+    if is_shell_mid:
+        if near_top:
+            return CAT_ROOF
+        if near_bot:
+            return CAT_FRAME
+        return CAT_WALL
+    if (_is_corrugated_sheet(it) or (sd[0] <= 130.0 and sd[1] >= 750.0 and sd[2] >= 1300.0)) and (near_side or near_end):
+        return CAT_WALL
+
+    # 5) 主承力梁柱（长纵梁、外角柱、门框/主立柱、底横梁与端横梁）
+    is_long_beam = (sd[2] >= max(1600.0, 0.45 * max_span) and sd[0] >= 24.0 and sd[1] <= 420.0)
+    is_struct_col = (dims[up_axis] >= 0.60 * span_u and sd[0] >= 35.0 and sd[1] <= 320.0)
+    is_bottom_cross = (near_bot and sd[2] >= 0.60 * span_s and sd[0] >= 24.0 and sd[1] <= 320.0)
+    is_end_cross = (near_end and sd[2] >= 0.65 * span_s and sd[0] >= 35.0 and sd[1] <= 320.0)
+    if is_long_beam or is_struct_col or is_bottom_cross or is_end_cross:
+        return CAT_FRAME
+
+    # 6) 顶部横撑/顶框架梁
+    if near_top and sd[2] >= 0.45 * span_s and sd[0] >= 20.0 and sd[1] <= 260.0:
+        return CAT_ROOF
+
+    # 7) 内部中型以上承力支架/槽钢/方管/大托板/中大型板件
+    if (sd[2] >= 550.0 and sd[1] >= 40.0 and vol >= 4e5) or (sd[2] >= 1200.0 and sd[1] >= 40.0 and vol >= 2e5):
+        return CAT_SUPP
+
+    # 8) 细长圆管/管件特征（圆截面、低填充率或中小尺寸）
+    fc = int(it.get("face_count") or 0)
+    if sd[2] >= 2.2 * max(sd[1], 1.0) and abs(sd[0] - sd[1]) <= max(8.0, 0.14 * sd[1]) and sd[1] <= 220.0 and fc <= 24:
+        return CAT_PIPE
+
+    # 9) 其余中小非承力附件统一归入次级小支架与杂件
+    if sd[2] < 550.0 or vol < 4e5:
+        return CAT_SUB
+
+    return CAT_OTHER
+
+
+def _classify_universal_container_parts(infos, overall_bbox):
+    """三层通用集装箱分类器：语义规则 + 轴无关几何承力兜底 + 同家族零拆分一致性统一"""
+    bmin = overall_bbox["min"]
+    bmax = overall_bbox["max"]
+    spans = [max(bmax[0] - bmin[0], 1.0), max(bmax[1] - bmin[1], 1.0), max(bmax[2] - bmin[2], 1.0)]
+    # 自动识别长轴（最长边）；高度轴默认在剩余两轴里优先 Y（若 Z 明显接近集装箱标准高 ~2400~3000 且 Y 接近标准宽则选 Z）
+    order_axes = sorted([0, 1, 2], key=lambda a: spans[a], reverse=True)
+    long_axis = order_axes[0]
+    rem = [a for a in (0, 1, 2) if a != long_axis]
+    # 多数 SpaceClaim / SolidWorks 集装箱为 Y-up，少数为 Z-up；若 Z 比 Y 更接近 2500~3200 或高差明显则用更高者
+    if 1 in rem and 2 in rem:
+        up_axis = 2 if (spans[2] > spans[1] * 1.05 and spans[2] >= 2000.0) else 1
+    else:
+        up_axis = rem[0] if spans[rem[0]] >= spans[rem[1]] else rem[1]
+    short_axis = [a for a in (0, 1, 2) if a != long_axis and a != up_axis][0]
+
+    # Step 0: 角件最高优先级全局直抽（无论在哪个目录/是否命名，角件始终单独成组）
+    corner_ids = _detect_corner_casting_ids(infos)
+
+    # Step 1 & 2: 逐件初分类（角件优先 -> 语义优先 -> 几何兜底）
+    raw_votes = []
+    for it in infos:
+        if id(it) in corner_ids:
+            raw_votes.append((it, CAT_CORNER, 110))
+            continue
+        cat, prio = _semantic_classify_part(it)
+        if not cat:
+            cat = _geometry_classify_container_part(it, overall_bbox, up_axis, long_axis, short_axis)
+            prio = 20
+        raw_votes.append((it, cat, prio))
+
+    # Step 2b: 拓扑承力增强 —— 纯几何无名钢板/三角筋板/端连接片若同时接触 >=2 个主框架/角件/顶框构件，升级为「主承力框架」
+    # （自动识别 1000C4/2000C4 及新集装箱中焊在横梁两端连接纵梁的端连接片 8x60x200 与角柱三角加强筋板 25x235x235）
+    _frame_boxes = [
+        it["bbox"] for (it, cat, _) in raw_votes
+        if cat in (CAT_FRAME, CAT_CORNER, CAT_ROOF) and it.get("bbox")
+    ]
+    if _frame_boxes:
+        for idx, (it, cat, prio) in enumerate(raw_votes):
+            if cat != CAT_SUB or prio >= 80:
+                continue
+            dims = it.get("dims")
+            bb = it.get("bbox")
+            if not dims or not bb:
+                continue
+            sd = sorted([float(x) for x in dims])
+            fc = int(it.get("face_count") or 0)
+            if not (3.0 <= sd[0] <= 32.0 and 45.0 <= sd[1] <= 280.0 and 65.0 <= sd[2] <= 380.0 and fc <= 36):
+                continue
+            touch_cnt = 0
+            for fbb in _frame_boxes:
+                if _bbox_touch(bb, fbb, tol=12.0):
+                    touch_cnt += 1
+                    if touch_cnt >= 2:
+                        break
+            if touch_cnt >= 2:
+                raw_votes[idx] = (it, CAT_FRAME, 35)
+
+    # Step 3: 同家族零拆分一致性统一（同组件/同型号零件绝不被拆散；但角件锁定独立，绝不被其他类别覆盖或拉偏无关体）
+    family_map = {}
+    for idx, (it, cat, prio) in enumerate(raw_votes):
+        if cat == CAT_CORNER:
+            it["category"] = CAT_CORNER
+            continue
+        fkey = _norm_part_family(it)
+        if fkey not in family_map:
+            family_map[fkey] = []
+        family_map[fkey].append((idx, it, cat, prio))
+
+    # 类别优先级（角件与核心承力结构优先级最高，避免个别杂件拖偏整组）
+    _cat_tie_rank = {
+        CAT_CORNER: 13,
+        CAT_TANK: 12,
+        CAT_FRAME: 11,
+        CAT_SUPP: 10,
+        CAT_WALL: 9,
+        CAT_ROOF: 8,
+        CAT_ELEC: 7,
+        CAT_PIPE: 6,
+        CAT_FAN: 5,
+        CAT_GASK: 3,
+        CAT_FAST: 2,
+        CAT_SUB: 1,
+        CAT_OTHER: 0,
+    }
+
+    for fkey, members in family_map.items():
+        if len(members) == 1:
+            members[0][1]["category"] = members[0][2]
+            continue
+        # 统计该家族各候选类别的加权票数（高置信语义票权重远高于几何兜底票）
+        scores = {}
+        for _, it, cat, prio in members:
+            w = 100.0 if prio >= 95 else (20.0 if prio >= 80 else 1.0)
+            scores[cat] = scores.get(cat, 0.0) + w
+        best_cat = sorted(
+            scores.keys(),
+            key=lambda c: (-scores[c], -_cat_tie_rank.get(c, 0))
+        )[0]
+        for _, it, _, _ in members:
+            it["category"] = best_cat
+
+
 def _classify_all_parts(infos, overall_bbox):
-    """按「上/中/下三区 + 核心框架/波纹板 + 壁面开孔/杂件 + 内侧接触拓扑整装成组」对全模型分类"""
+    """集装箱/储罐工程智能分组：先判单独储罐模型，其余集装箱/机电撬块统一走「三层通用工程分类器（同家族零拆分）」"""
     if not overall_bbox:
         for it in infos:
-            it["category"] = _classify_suppressed_part(it, overall_bbox) if it.get("suppressed") else u"其他结构件"
-        return
-
-    # 优先识别「钢筋储罐 + 10尺集装箱」精细装配结构模型，避免落入老版 Y-up 40尺/单独储罐粗分组
-    has_rebar_tank_asm = any(
-        (u"General_Assembly-20261123" in (it.get("path") or u""))
-        or (u"10 ft frame higher.STEP.STEP" in (it.get("path") or u""))
-        for it in infos
-    )
-    if has_rebar_tank_asm:
-        for it in infos:
-            cat = _classify_rebar_tank_container_part(it)
-            if cat:
-                it["category"] = cat
-            else:
-                it["category"] = _classify_suppressed_part(it, overall_bbox) if it.get("suppressed") else u"其他结构件"
+            it["category"] = _classify_suppressed_part(it, overall_bbox) if it.get("suppressed") else CAT_OTHER
         return
 
     xmin, ymin, zmin = overall_bbox["min"][0], overall_bbox["min"][1], overall_bbox["min"][2]
     xmax, ymax, zmax = overall_bbox["max"][0], overall_bbox["max"][1], overall_bbox["max"][2]
     x_span = max(xmax - xmin, 1.0)
     h_span = max(ymax - ymin, 1.0)
-    y_mid = (ymin + ymax) / 2.0
+    z_span = max(zmax - zmin, 1.0)
 
     tanks = []
     for it in infos:
@@ -704,7 +1308,7 @@ def _classify_all_parts(infos, overall_bbox):
         if v >= 1e8 and sd[0] >= 500.0 and sd[1] >= 1500.0 and sd[2] >= 2000.0:
             tanks.append(it)
 
-    # ---------- 自动识别「单独储罐」模型（无集装箱角柱/角件/波纹墙/超长主纵梁），避免误套集装箱分类 ----------
+    # ---------- 自动识别「单独储罐」模型（无集装箱角柱/角件/波纹墙/超长主纵梁），保留专属储罐分类 ----------
     has_container_sig = False
     _n_c_cast = 0
     _n_c_corr = 0
@@ -721,17 +1325,21 @@ def _classify_all_parts(infos, overall_bbox):
         near_x_end = (cen[0] - xmin) <= 450.0 or (xmax - cen[0]) <= 450.0
         near_y_end = (cen[1] - ymin) <= 350.0 or (ymax - cen[1]) <= 350.0
         near_z_end = (cen[2] - zmin) <= 450.0 or (zmax - cen[2]) <= 450.0
-        if near_x_end and near_y_end and near_z_end and 100.0 <= sd[0] <= 150.0 and 150.0 <= sd[2] <= 260.0 and vol >= 1e6:
+        if near_x_end and near_y_end and near_z_end and 100.0 <= sd[0] <= 180.0 and 150.0 <= sd[2] <= 290.0 and vol >= 8e5:
             _n_c_cast += 1
-        if _is_corrugated_sheet(it) and dy >= 1500.0 and max(dx, dz) >= 250.0:
+        if _is_corrugated_sheet(it) and max(dx, dy, dz) >= 1500.0:
             _n_c_corr += 1
-        if dx >= 5000.0 and sd[0] >= 60.0 and sd[1] <= 420.0:
+        if sd[2] >= 2800.0 and sd[0] >= 50.0 and sd[1] <= 420.0:
             _n_c_lbeam += 1
-    if _n_c_cast >= 4 or _n_c_corr >= 1 or _n_c_lbeam >= 2:
+    if _n_c_cast >= 4 or _n_c_corr >= 1 or _n_c_lbeam >= 2 or len(infos) > 150:
         has_container_sig = True
 
-    z_span = max(zmax - zmin, 1.0)
     is_standalone_tank = (not has_container_sig) and (bool(tanks) or (max(x_span, h_span, z_span) < 5500.0 and len(infos) <= 150))
+    if not is_standalone_tank:
+        _classify_universal_container_parts(infos, overall_bbox)
+        return
+
+    y_mid = (ymin + ymax) / 2.0
     if is_standalone_tank:
         max_span = max(x_span, h_span, z_span, 1.0)
         by_bbv = [it for it in infos if it.get("dims")]
@@ -1376,6 +1984,19 @@ def build_scan_summary(infos):
                 cobj["dims_set"].append(sd)
 
     _cat_order = {
+        CAT_ELEC: 1,
+        CAT_PIPE: 2,
+        CAT_FAN: 3,
+        CAT_GASK: 4,
+        CAT_FAST: 5,
+        CAT_SUB: 6,
+        CAT_CORNER: 1,
+        CAT_FRAME: 2,
+        CAT_TANK: 3,
+        CAT_SUPP: 4,
+        CAT_WALL: 5,
+        CAT_ROOF: 6,
+        CAT_OTHER: 19,
         u"01A_必留 · 储罐内层PE壳体": 1,
         u"01D_必留 · 储罐外层包钢壳体": 2,
         u"01B_必留 · 储罐强化钢筋": 3,
@@ -1505,9 +2126,10 @@ def build_scan_summary(infos):
         cat_txt = g.get("category") or u""
         if u"建议抑制" in cat_txt:
             sug, reason = u"建议抑制", cat_txt
-        elif u"_可选" in cat_txt:
+        elif u"可选抑制" in cat_txt or u"_可选" in cat_txt:
             sug, reason = u"待确认", cat_txt
-        elif u"_必留" in cat_txt:
+        elif (u"_必留" in cat_txt or u"核心边界" in cat_txt or u"主承力框架" in cat_txt or u"核心载荷" in cat_txt
+              or u"承力支架" in cat_txt or u"箱体围护" in cat_txt):
             sug, reason = u"保留", cat_txt
         else:
             sug, reason = _suggest_group_action(g["dims"], g["volume_mm3"], avg_f, g["names"])

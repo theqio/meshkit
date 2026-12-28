@@ -17,7 +17,9 @@ namespace MeshKit
 {
     public class ScdmBridgeAddIn : AddIn, IExtensibility
     {
-        private const string Version = "2026-12-03.1";
+        private const string Version = "2026-12-28.1";
+        private string _lastSigCheckKey = "";
+        private string _cachedLiveSig = "";
         private const double MM = 1000.0;
         private int _myPid;
         private Timer _timer;
@@ -104,14 +106,89 @@ namespace MeshKit
             catch { }
         }
 
+        private string ComputeLiveSignature(Window w, out bool isModified, out int undoCount)
+        {
+            isModified = false;
+            undoCount = 0;
+            try
+            {
+                if (w == null || w.Document == null) return "";
+                try { isModified = w.Document.IsModified; } catch { }
+                string topUndo = "";
+                try
+                {
+                    var usteps = SpaceClaim.Api.V22.Application.UndoSteps;
+                    if (usteps != null)
+                    {
+                        undoCount = usteps.Count;
+                        if (undoCount > 0 && usteps[0] != null)
+                            topUndo = Convert.ToString(usteps[0]) ?? "";
+                    }
+                }
+                catch { }
+
+                // 文档未处于修改态且撤销栈为空：返回空指纹，确保跨 SpaceClaim/电脑重启直接命中磁盘持久缓存
+                if (!isModified && undoCount == 0)
+                {
+                    _lastSigCheckKey = "clean";
+                    _cachedLiveSig = "";
+                    return "";
+                }
+
+                string docPath = "";
+                try { docPath = w.Document.Path ?? ""; } catch { }
+                string checkKey = docPath + "|" + (isModified ? "1" : "0") + "|" + undoCount + "|" + topUndo;
+                if (checkKey == _lastSigCheckKey && !string.IsNullOrEmpty(_cachedLiveSig))
+                    return _cachedLiveSig;
+
+                // 仅在撤销栈/修改状态发生变化时做一次轻量化体数+有效体数+总面数统计（<5ms）
+                int totalBodies = 0, activeBodies = 0, totalFaces = 0;
+                try
+                {
+                    if (w.Document.MainPart != null)
+                    {
+                        var bodies = CollectBodies(w.Document.MainPart);
+                        totalBodies = bodies.Count;
+                        foreach (var b in bodies)
+                        {
+                            try
+                            {
+                                bool sup = false;
+                                try { sup = b.IsSuppressed; } catch { }
+                                if (!sup)
+                                {
+                                    activeBodies++;
+                                    if (b.Faces != null) totalFaces += b.Faces.Count;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                _lastSigCheckKey = checkKey;
+                _cachedLiveSig = "m:" + (isModified ? "1" : "0") + "|u:" + undoCount + ":" + topUndo
+                    + "|b:" + totalBodies + ":" + activeBodies + ":" + totalFaces;
+                return _cachedLiveSig;
+            }
+            catch { return ""; }
+        }
+
         private void WriteState(string msg)
         {
             string docPath = "";
+            bool isMod = false;
+            int undoCnt = 0;
+            string liveSig = "";
             try
             {
                 var w = Window.ActiveWindow;
                 if (w != null && w.Document != null)
+                {
                     docPath = w.Document.Path ?? "";
+                    liveSig = ComputeLiveSignature(w, out isMod, out undoCnt);
+                }
             }
             catch { }
             var stateObj = new Dictionary<string, object>
@@ -121,6 +198,9 @@ namespace MeshKit
                 { "version", Version },
                 { "mode", "addin" },
                 { "doc", docPath },
+                { "is_modified", isMod },
+                { "undo_count", undoCnt },
+                { "live_sig", liveSig },
                 { "msg", msg },
                 { "ts", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") }
             };
@@ -384,7 +464,7 @@ namespace MeshKit
             {
                 try
                 {
-                    if (b.Master != null && b.Master.IsSuppressed) continue;
+                    if (b.IsSuppressed) continue;
                     bool hit = false;
                     if (targetBoxes.Count > 0)
                     {
@@ -555,7 +635,7 @@ namespace MeshKit
                             { "center", center },
                             { "volume_mm3", vol },
                             { "face_count", fc },
-                            { "suppressed", db.Master != null && db.Master.IsSuppressed }
+                            { "suppressed", db.IsSuppressed }
                         });
                     }
                     catch { }

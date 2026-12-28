@@ -591,26 +591,23 @@ def _re_suppress_hidden(doc):
 #  Structural Context Analyzer (Generalizable to any container model)
 # ---------------------------------------------------------------------------
 def _is_body_suppressed_only(b):
-    """仅判定实体是否「物理已抑制」（绝不跳过仅在视图中临时隐藏的零件，保证隐藏件同样参与间隙与干涉检测）。"""
-    mb = _get_master(b)
-    try:
-        if getattr(mb, "IsSuppressed", False):
-            return True
-    except Exception:
-        pass
-    try:
-        if getattr(b, "IsSuppressed", False):
-            return True
-    except Exception:
-        pass
-    if SuppressHelper is not None:
+    """仅判定实体是否「物理已抑制」（以实例级 b.IsSuppressed 及祖先组件链为准，不被过期 Master.IsSuppressed 误导）。"""
+    if hasattr(b, "IsSuppressed"):
         try:
-            if SuppressHelper.GetIsSuppressed(b):
+            if bool(b.IsSuppressed):
                 return True
         except Exception:
             pass
+    else:
+        mb = _get_master(b)
         try:
-            if mb is not None and SuppressHelper.GetIsSuppressed(mb):
+            if mb is not None and getattr(mb, "IsSuppressed", False):
+                return True
+        except Exception:
+            pass
+    if SuppressHelper is not None:
+        try:
+            if SuppressHelper.GetIsSuppressed(b):
                 return True
         except Exception:
             pass
@@ -633,40 +630,15 @@ def _is_body_suppressed_only(b):
                     return True
             except Exception:
                 pass
-        try:
-            tpl = getattr(p, "Template", None)
-            if tpl is not None and getattr(tpl, "IsSuppressed", False):
-                return True
-        except Exception:
-            pass
         cur = p
     return False
 
 
 def _is_body_suppressed_or_hidden(b, vctx):
-    """全面判定实体是否已被抑制或隐藏（含物理场抑制、实例抑制、视图隐藏及祖先组件抑制/隐藏）。"""
+    """全面判定实体是否已被抑制或隐藏（以实例级抑制态、视图隐藏及祖先组件链为准）。"""
+    if _is_body_suppressed_only(b):
+        return True
     mb = _get_master(b)
-    try:
-        if getattr(mb, "IsSuppressed", False):
-            return True
-    except Exception:
-        pass
-    try:
-        if getattr(b, "IsSuppressed", False):
-            return True
-    except Exception:
-        pass
-    if SuppressHelper is not None:
-        try:
-            if SuppressHelper.GetIsSuppressed(b):
-                return True
-        except Exception:
-            pass
-        try:
-            if mb is not None and SuppressHelper.GetIsSuppressed(mb):
-                return True
-        except Exception:
-            pass
     try:
         if vctx is not None and hasattr(b, "IsVisible") and (b.IsVisible(vctx) is False):
             return True
@@ -682,7 +654,7 @@ def _is_body_suppressed_or_hidden(b, vctx):
             return True
     except Exception:
         pass
-    # 向上检查所有父级 Component / Part 祖先链
+    # 向上检查所有父级 Component / Part 祖先链隐藏状态
     cur = b
     for _ in range(12):
         try:
@@ -691,23 +663,6 @@ def _is_body_suppressed_or_hidden(b, vctx):
             p = None
         if p is None:
             break
-        try:
-            if getattr(p, "IsSuppressed", False):
-                return True
-        except Exception:
-            pass
-        if SuppressHelper is not None:
-            try:
-                if SuppressHelper.GetIsSuppressed(p):
-                    return True
-            except Exception:
-                pass
-        try:
-            tpl = getattr(p, "Template", None)
-            if tpl is not None and getattr(tpl, "IsSuppressed", False):
-                return True
-        except Exception:
-            pass
         try:
             if vctx is not None and hasattr(p, "IsVisible") and (p.IsVisible(vctx) is False):
                 return True
@@ -1715,8 +1670,8 @@ def _pref_float(key, default_val):
 
 
 def _find_remaining_interferences(ctx):
-    """按结构优先级扫描全局剩余 3D 真实干涉，返回按 victim 聚合的清除任务及总干涉对数。"""
-    recs = ctx["recs"]
+    """按结构优先级扫描全局剩余 3D 真实干涉（X轴排序剪枝加速），返回按 victim 聚合的清除任务及总干涉对数。"""
+    recs = sorted(ctx["recs"], key=lambda r: r["bb"][0])
     n_recs = len(recs)
     ov_cache = ctx.setdefault("_ov_cache", {})
     vol_thr = _pref_float("interference_vol_mm3", 50.0)
@@ -1725,9 +1680,14 @@ def _find_remaining_interferences(ctx):
     pairs = []
     for i in range(n_recs):
         ri = recs[i]
+        bbi = ri["bb"]
+        ix1 = bbi[3] + 0.1
         for j in range(i + 1, n_recs):
             rj = recs[j]
-            if not _bb_overlap(ri["bb"], rj["bb"], tol=0.1):
+            bbj = rj["bb"]
+            if bbj[0] > ix1:
+                break
+            if bbj[1] > bbi[4] + 0.1 or bbi[1] > bbj[4] + 0.1 or bbj[2] > bbi[5] + 0.1 or bbi[2] > bbj[5] + 0.1:
                 continue
             vol = _bool_overlap_vol_mm3(ri, rj, ov_cache)
             if vol <= vol_thr:
@@ -4635,12 +4595,45 @@ def _zup_classify_interf_pair(ra, rb):
     return "other", rb, ra
 
 
+def _get_cached_shape(ctx, r):
+    sc = ctx.setdefault("_shape_cache", {})
+    idx = r["idx"]
+    shp = sc.get(idx)
+    if shp is None:
+        shp = _world_shape_copy(r)
+        sc[idx] = shp
+    return shp
+
+
+def _is_non_struct_clutter(r):
+    """未在第一步抑制的非承力管路/紧固件/电气/门锁杂件，体量庞大时跳过避免阻塞 3D 布尔求交。"""
+    pstr = r.get("path") or u""
+    for pref in (u"01C_", u"06_", u"07_", u"08_", u"09_", u"10_", u"已抑制"):
+        if pref in pstr:
+            return True
+    if (r.get("group") or u"") == u"其他结构件":
+        sd = r.get("sdims") or (0.0, 0.0, 0.0)
+        if sd[2] < 400.0 or (r.get("vol") or 0.0) < 250000.0:
+            return True
+    return False
+
+
 def _zup_scan_interfs_and_gaps(ctx, scan_gaps=True):
-    """一次性扫描全部激活实体的真实 3D 干涉（>50 mm³）与悬空间隙（>0.5 mm）。"""
-    recs = ctx["recs"]
+    """一次性扫描有效实体的真实 3D 干涉（>50 mm³）与悬空间隙（>0.5 mm）。
+    采用 X 轴扫线剪枝 + 懒拷贝 B-Rep；若模型尚未在第一步精简（有效体 > 450），自动聚焦核心结构与大型件，避免 2000+ 紧固件/管路件引发超时。"""
+    all_recs = ctx["recs"]
     ov_cache = ctx.setdefault("_ov_cache", {})
+    if len(all_recs) > 450:
+        work_recs = [r for r in all_recs if not _is_non_struct_clutter(r)]
+        if len(work_recs) < 20:
+            work_recs = list(all_recs)
+        ctx["_zup_skipped_non_struct"] = len(all_recs) - len(work_recs)
+    else:
+        work_recs = list(all_recs)
+        ctx["_zup_skipped_non_struct"] = 0
+
+    recs = sorted(work_recs, key=lambda r: r["bb"][0])
     n = len(recs)
-    shapes = [_world_shape_copy(r) for r in recs]
 
     buckets = {
         "lower_plate": [],
@@ -4654,14 +4647,21 @@ def _zup_scan_interfs_and_gaps(ctx, scan_gaps=True):
     all_interfs = []
     min_sep = [1e9] * n
     nearest_rec = [None] * n
+    pad = 60.0 if scan_gaps else 0.25
 
     for i in range(n):
         ri = recs[i]
-        si = shapes[i]
+        bbi = ri["bb"]
+        ix1 = bbi[3] + pad
         for j in range(i + 1, n):
             rj = recs[j]
-            sj = shapes[j]
-            if _bb_gap_3d(ri["bb"], rj["bb"]) <= 0.2:
+            bbj = rj["bb"]
+            if bbj[0] > ix1:
+                break
+            if bbj[1] > bbi[4] + pad or bbi[1] > bbj[4] + pad or bbj[2] > bbi[5] + pad or bbi[2] > bbj[5] + pad:
+                continue
+            gap_bb = _bb_gap_3d(bbi, bbj)
+            if gap_bb <= 0.2:
                 vol = _bool_overlap_vol_mm3(ri, rj, ov_cache)
                 if vol > 50.0:
                     bkey, keeper, victim = _zup_classify_interf_pair(ri, rj)
@@ -4673,9 +4673,11 @@ def _zup_scan_interfs_and_gaps(ctx, scan_gaps=True):
                     nearest_rec[i] = rj
                     nearest_rec[j] = ri
                     continue
-            if scan_gaps and _bb_gap_3d(ri["bb"], rj["bb"]) <= 60.0:
-                if min_sep[i] > 0.05 or min_sep[j] > 0.05:
+            if scan_gaps and gap_bb <= 60.0:
+                if min_sep[i] > 0.5 or min_sep[j] > 0.5:
                     try:
+                        si = _get_cached_shape(ctx, ri)
+                        sj = _get_cached_shape(ctx, rj)
                         sep = si.GetClosestSeparation(sj)
                         d = float(sep.Distance) * MM
                         if d < min_sep[i]:
@@ -4702,16 +4704,20 @@ def _zup_scan_interfs_and_gaps(ctx, scan_gaps=True):
     # 双储罐外包钢与内层 PE 贴合复核
     tank_checks = []
     by_name = {}
-    for i, r in enumerate(recs):
-        by_name[r["name"]] = (r, shapes[i])
+    for r in all_recs:
+        nm = r["name"]
+        if nm in (u"TankP_SteelJacket", u"TankP_PE", u"TankN_SteelJacket", u"TankN_PE"):
+            by_name[nm] = r
     for tag, st_nm, pe_nm in [(u"正极Tank-P", u"TankP_SteelJacket", u"TankP_PE"),
                               (u"负极Tank-N", u"TankN_SteelJacket", u"TankN_PE")]:
         if st_nm in by_name and pe_nm in by_name:
-            rst, sst = by_name[st_nm]
-            rpe, spe = by_name[pe_nm]
+            rst = by_name[st_nm]
+            rpe = by_name[pe_nm]
             iv = _bool_overlap_vol_mm3(rst, rpe, ov_cache)
             gap_mm = 0.0
             try:
+                sst = _get_cached_shape(ctx, rst)
+                spe = _get_cached_shape(ctx, rpe)
                 sep = sst.GetClosestSeparation(spe)
                 gap_mm = round(float(sep.Distance) * MM, 3)
             except Exception:
@@ -4739,13 +4745,15 @@ def _zup_has_suppressed_bottom_plate(doc):
 def _zup_find_top_beam_end_gaps(ctx):
     """检测顶部支梁（上部支撑件1~6、支撑件01~03）端板与外部主顶梁/横撑之间的真实贴合间隙（>0.3mm）。"""
     recs = ctx["recs"]
-    shapes = [_world_shape_copy(r) for r in recs]
     by_leaf = {}
-    for i, r in enumerate(recs):
-        by_leaf.setdefault(r.get("leaf") or u"", []).append((r, shapes[i]))
+    top_cands = []
+    for r in recs:
+        by_leaf.setdefault(r.get("leaf") or u"", []).append(r)
+        if r["bb"][5] >= 2500.0:
+            top_cands.append(r)
 
     gaps = []
-    for i, r in enumerate(recs):
+    for r in top_cands:
         leaf = r.get("leaf") or u""
         if not ((u"上部支撑件" in leaf) or (u"支撑件0" in leaf)):
             continue
@@ -4765,24 +4773,22 @@ def _zup_find_top_beam_end_gaps(ctx):
 
         # 寻找同组件内的主梁本体（Solid1 或最长件）
         beam_rec = None
-        for cand_r, _ in by_leaf.get(leaf, []):
+        for cand_r in by_leaf.get(leaf, []):
             if cand_r["idx"] != r["idx"] and cand_r["sdims"][2] > 250.0:
                 beam_rec = cand_r
                 break
 
-        # 寻找最近的外部结构件（排除同组件内的梁与端板）
-        stab = shapes[i]
+        # 寻找最近的外部结构件（排除同组件内的梁与端板，按需懒拷贝 B-Rep）
+        stab = _get_cached_shape(ctx, r)
         best_d = 1e9
         best_ext = None
-        for j, ot in enumerate(recs):
+        for ot in top_cands:
             if (ot.get("leaf") or u"") == leaf:
-                continue
-            if ot["bb"][5] < 2500.0:
                 continue
             if _bb_gap_3d(bb, ot["bb"]) > 60.0:
                 continue
             try:
-                sep = stab.GetClosestSeparation(shapes[j])
+                sep = stab.GetClosestSeparation(_get_cached_shape(ctx, ot))
                 d = float(sep.Distance) * MM
                 if d < best_d:
                     best_d = d
@@ -5028,8 +5034,9 @@ def _run_zup_rebar_tank_diagnose(doc, ctx, add_item):
             []
         )
 
-    # ---- Stage 3: 重合去重 + 全局终检 ----
-    dup_tasks = _find_duplicate_bodies(ctx)
+    # ---- Stage 3: 重合去重（直接复用已扫描干涉对，杜绝二次全量布尔求交） + 全局终检 ----
+    dup_pairs = [(it["ra"], it["rb"], it["vol"]) for it in all_interfs]
+    dup_tasks = _find_duplicate_bodies(ctx, pairs=dup_pairs)
     dup_hl = [t["victim"] for t in dup_tasks]
     if dup_tasks:
         dup_desc = [u"%s/%s(%.0f%%)" % (t["victim"]["leaf"], t["victim"]["name"], t["ratio"] * 100.0) for t in dup_tasks[:5]]
@@ -5066,13 +5073,15 @@ def _run_zup_rebar_tank_diagnose(doc, ctx, add_item):
                 gl_seen.add(r["idx"])
                 gl_hl.append(r)
 
+    skipped_cnt = int(ctx.get("_zup_skipped_non_struct") or 0)
+    scope_note = (u"（已自动聚焦核心结构 %d 件，跳过 %d 个未抑制的管路/紧固件/电气附件；建议先在「模型简化」抑制后再全量复检）" % (len(ctx["recs"]) - skipped_cnt, skipped_cnt)) if skipped_cnt > 0 else u""
     add_item(
         "global_verify", 3, S3, u"全局 3D 干涉终检",
         "issue" if real_interfs else "ok",
         "high" if real_interfs else "ok",
         len(real_interfs),
-        (u"全局扫描 %d 个未抑制实体（含隐藏件），尚存 %d 处真实 3D 干涉（> 50 mm³），请按上方阶段二专项逐一判断处理" % (len(ctx["recs"]), len(real_interfs)))
-        if real_interfs else (u"全局扫描 %d 个未抑制实体（含隐藏件），0 处 3D 干涉，可进入共享拓扑与网格划分！" % len(ctx["recs"])),
+        (u"全局扫描 %d 个实体%s，尚存 %d 处真实 3D 干涉（> 50 mm³），请按上方阶段二专项逐一判断处理" % (len(ctx["recs"]) - skipped_cnt, scope_note, len(real_interfs)))
+        if real_interfs else (u"扫描 %d 个核心结构实体%s，0 处 3D 干涉，可进入共享拓扑与网格划分！" % (len(ctx["recs"]) - skipped_cnt, scope_note)),
         u"逐一处理完上方各项干涉后，此处将自动归零变绿。",
         gl_hl
     )

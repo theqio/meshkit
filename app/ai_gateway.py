@@ -353,6 +353,18 @@ TOOLS: List[Dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "scdm_get_selection",
+        "category": "1 模型体检",
+        "read_only": True,
+        "description": "读取用户在当前 SpaceClaim 3D 窗口中鼠标当前选中的零件/面（返回精确零件名、三维尺寸、中心坐标与 bbox）。当用户说「把我刚选中的这块板删掉/开孔/平移」时，第一时间调用本工具！",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target_pid": {"type": "integer", "description": "可选：目标 SpaceClaim 窗口 PID（留空自动选中已打开模型的窗口）"},
+            },
+        },
+    },
+    {
         "name": "scdm_get_feedback",
         "category": "1 模型体检",
         "read_only": True,
@@ -363,8 +375,144 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "scdm_get_memory",
         "category": "1 模型体检",
         "read_only": True,
-        "description": "读取 MeshKit 已沉淀的 27 条 SpaceClaim 简化/干涉/太电10尺钢筋储罐规则与工艺参数记忆，便于按既有工程规范处理新模型。",
+        "description": "读取 MeshKit 已沉淀的 SpaceClaim 简化/干涉/太电10尺钢筋储罐规则与工艺参数记忆，便于按既有工程规范处理新模型。",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "scdm_spatial_map",
+        "category": "1 模型体检",
+        "read_only": True,
+        "description": "【认结构/认方位首选工具】读取当前 SpaceClaim 模型的三维结构全景图：自动标明坐标系（Z-up/Y-up、长/宽/高轴与总尺寸 mm）、13 类工程结构分组（建议抑制区 vs 核心承力架构，角件单独置顶）以及各空间方位（顶部/底部/左侧壁/右侧壁/前端/后端/箱内）的零件分布与样例。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "refresh": {"type": "boolean", "description": "可选：是否重新扫描 SpaceClaim（默认 false 秒读最新缓存）"},
+                "target_pid": {"type": "integer", "description": "可选：多 SpaceClaim 窗口时指定目标 PID"},
+            },
+        },
+    },
+    {
+        "name": "scdm_find_parts",
+        "category": "1 模型体检",
+        "read_only": True,
+        "description": "按结构类别、零件关键词、空间方位（顶部/底部/左侧壁/右侧壁/前端/后端/箱内/外壳）精准查询 SpaceClaim 零件列表，返回每个零件的名称、类别、尺寸 mm、中文方位标签与精确 3D 包围盒 bbox（可直接用于高亮、抑制删除、开孔或平移）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "category": {"type": "string", "description": "可选：按结构类别模糊筛选（如 '角件'、'电气'、'管路'、'顶盖'、'主承力框架'、'风机'）"},
+                "keyword": {"type": "string", "description": "可选：按零件名或装配路径模糊筛选（如 '风罩'、'底板'、'法兰'、'方管'）"},
+                "zone": {"type": "string", "description": "可选：按空间方位筛选（如 '顶部'、'底部'、'左侧'、'右侧'、'前端'、'后端'、'箱内'、'外壳'）"},
+                "include_suppressed": {"type": "boolean", "description": "可选：是否包含已抑制零件（默认 false，仅查有效件）"},
+                "limit": {"type": "integer", "description": "可选：最多返回件数（默认 40，上限 120）"},
+            },
+        },
+    },
+    {
+        "name": "scdm_highlight_parts",
+        "category": "1 模型体检",
+        "read_only": True,
+        "description": "在当前打开的 SpaceClaim 3D 窗口中实时高亮指定零件（支持按类别、关键词、空间方位、零件名或 bbox 定位，也支持 clear=true 清空高亮）。删除或修改前建议先高亮确认位置。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "category": {"type": "string", "description": "可选：高亮指定结构类别"},
+                "keyword": {"type": "string", "description": "可选：高亮名称/路径包含该关键词的零件"},
+                "zone": {"type": "string", "description": "可选：结合空间方位筛选（如 '右侧壁'、'顶部'）"},
+                "body_names": {"type": "array", "items": {"type": "string"}, "description": "可选：精确零件名列表"},
+                "bboxes": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "可选：6元包围盒列表 [[x0,y0,z0,x1,y1,z1], ...]"},
+                "clear": {"type": "boolean", "description": "可选：true 表示清空 SpaceClaim 当前高亮"},
+                "target_pid": {"type": "integer", "description": "可选：目标 SpaceClaim 窗口 PID"},
+            },
+        },
+    },
+    {
+        "name": "scdm_suppress_parts",
+        "category": "1 模型体检",
+        "read_only": False,
+        "description": "在 SpaceClaim 中按类别、关键词、空间方位或零件名批量抑制（物理场软删除，最推荐的集装箱简化方式）或取消抑制恢复零件。内置安全护栏：默认禁止误删集装箱角件。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "suppress": {"type": "boolean", "description": "true=抑制（软删除，默认），false=取消抑制恢复"},
+                "category": {"type": "string", "description": "可选：按结构类别批量操作（如 '电气与控制组件'、'紧固件'、'管路阀门'，多个可用逗号分隔）"},
+                "keyword": {"type": "string", "description": "可选：按零件名/路径关键词筛选"},
+                "zone": {"type": "string", "description": "可选：按空间方位筛选（如 '顶部'、'右侧壁'）"},
+                "body_names": {"type": "array", "items": {"type": "string"}, "description": "可选：精确零件名列表"},
+                "bboxes": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "可选：精确 6 元包围盒列表"},
+                "dry_run": {"type": "boolean", "description": "可选：true=只预览将命中的零件清单不改动模型（默认 false）"},
+                "allow_core_delete": {"type": "boolean", "description": "可选：是否允许抑制角件等核心边界（默认 false）"},
+                "target_pid": {"type": "integer", "description": "可选：目标 SpaceClaim 窗口 PID"},
+            },
+        },
+    },
+    {
+        "name": "scdm_diagnose_geometry",
+        "category": "1 模型体检",
+        "read_only": True,
+        "description": "对当前 SpaceClaim 模型执行全自动几何体检诊断：识别短梁、梁柱干涉、角柱偏位、波纹板未合并、壁板未开孔、储罐未落底、顶部连接板错位等几何缺陷，并返回可直接传入 scdm_modify_geometry 的 step_ids 清单。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model": {"type": "string", "description": "可选：模型文件路径（留空自动使用当前打开的 SpaceClaim 文档）"},
+                "model_type": {"type": "string", "enum": ["auto", "container", "zup_10ft_rebar", "tank"], "description": "可选：模型类型（默认 auto）"},
+                "target_pid": {"type": "integer", "description": "可选：目标 SpaceClaim 窗口 PID"},
+            },
+        },
+    },
+    {
+        "name": "scdm_modify_geometry",
+        "category": "1 模型体检",
+        "read_only": False,
+        "description": "执行 SpaceClaim 一键工程几何修改（自动备份，可回滚）：支持按诊断结果自动修复（fix_steps）、波纹板自动开孔（cut_openings）、合并单面波纹板（merge_walls）、合并储罐（merge_tanks）、立柱缩高除干涉（trim_column_tops）、角柱对齐（align_corner_columns）、修复顶板（fix_top_plates）及还原备份（restore_backup）。",
+        "inputSchema": {
+            "type": "object",
+            "required": ["action"],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["fix_steps", "cut_openings", "merge_walls", "merge_tanks", "trim_column_tops", "align_corner_columns", "fix_top_plates", "restore_backup"],
+                    "description": "要执行的几何修改动作",
+                },
+                "step_ids": {"type": "array", "items": {"type": "string"}, "description": "当 action='fix_steps' 时必填：来自 scdm_diagnose_geometry 的修复步骤 ID 列表"},
+                "model": {"type": "string", "description": "可选：模型路径（留空自动取当前打开模型）"},
+                "model_type": {"type": "string", "description": "可选：模型类型（默认 auto）"},
+                "target_pid": {"type": "integer", "description": "可选：目标 SpaceClaim 窗口 PID"},
+            },
+        },
+    },
+    {
+        "name": "scdm_edit_body",
+        "category": "1 模型体检",
+        "read_only": False,
+        "description": "【实时参数化 CAD 修改与一键撤销/复原】对 SpaceClaim 当前模型直接执行：1) delete 物理删除体；2) cut_box 开矩形孔；3) cut_cylinder 开圆孔；4) move 按 [dx,dy,dz] mm 精确平移；5) undo 一键撤销最近 N 步修改/复原开孔删除；6) redo 重做。严禁自己手写 SpaceClaim 临时脚本！",
+        "inputSchema": {
+            "type": "object",
+            "required": ["action"],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["delete", "cut_box", "cut_cylinder", "move", "undo", "redo"],
+                    "description": "delete=物理删除体；cut_box=开矩形孔；cut_cylinder=开圆孔；move=平移；undo=一键撤销复原；redo=重做",
+                },
+                "steps": {"type": "integer", "description": "undo / redo 时可选：撤销或重做的步数（默认 1，上限 20）"},
+                "category": {"type": "string", "description": "可选：按类别匹配目标零件"},
+                "keyword": {"type": "string", "description": "可选：按名称/路径关键词匹配目标零件"},
+                "zone": {"type": "string", "description": "可选：按空间方位限定目标（如 '右侧壁'、'顶部'）"},
+                "body_names": {"type": "array", "items": {"type": "string"}, "description": "可选：精确零件名列表"},
+                "bboxes": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "可选：目标零件 6 元包围盒列表"},
+                "center_mm": {"type": "array", "items": {"type": "number"}, "description": "cut_box / cut_cylinder 必填：开孔中心坐标 [x, y, z]（mm）"},
+                "size_mm": {"type": "array", "items": {"type": "number"}, "description": "cut_box 可选：矩形开孔三向尺寸 [dx, dy, dz]（mm，穿透方向设大于板厚如 300）"},
+                "box_min_mm": {"type": "array", "items": {"type": "number"}, "description": "cut_box 可选：与 box_max_mm 配合直接指定矩形开孔最小角 [x0, y0, z0]（mm）"},
+                "box_max_mm": {"type": "array", "items": {"type": "number"}, "description": "cut_box 可选：矩形开孔最大角 [x1, y1, z1]（mm）"},
+                "axis": {"type": "string", "enum": ["X", "Y", "Z"], "description": "cut_cylinder 必填：圆孔穿透轴向（X / Y / Z）"},
+                "diameter_mm": {"type": "number", "description": "cut_cylinder 必填：圆孔直径（mm）"},
+                "depth_mm": {"type": "number", "description": "cut_cylinder 可选：圆孔穿透深度（mm，默认 300）"},
+                "delta_mm": {"type": "array", "items": {"type": "number"}, "description": "move 必填：平移向量 [dx, dy, dz]（mm）"},
+                "allow_core_delete": {"type": "boolean", "description": "可选：delete 时是否允许删除角件（默认 false）"},
+                "force": {"type": "boolean", "description": "可选：delete 命中超过 50 件时是否强制删除（默认 false）"},
+                "target_pid": {"type": "integer", "description": "可选：目标 SpaceClaim 窗口 PID"},
+            },
+        },
     },
     {
         "name": "mech_list_bodies",
@@ -804,22 +952,117 @@ TOOLS: List[Dict[str, Any]] = [
 
 TOOLS_BY_NAME: Dict[str, Dict[str, Any]] = {t["name"]: t for t in TOOLS}
 
+# 兼容 DeepSeek 等外部 AI 常见的别名漂移（自动纠偏，避免一次调用失败）
+TOOL_ALIASES: Dict[str, str] = {
+    "mech_set_material": "mech_set_body_materials",
+    "mech_assign_material": "mech_set_body_materials",
+    "mech_change_material": "mech_set_body_materials",
+    "mech_get_materials": "mech_list_materials",
+    "mech_get_bodies": "mech_list_bodies",
+    "mech_scan_groups": "mech_auto_scan_groups",
+    "mech_rename_group": "mech_apply_rename_group",
+    "mech_apply_mesh_config": "mech_apply_mesh_settings",
+    "mech_mesh_status": "mech_get_mesh_status",
+    "mech_mesh_errors": "mech_analyze_mesh_errors",
+    "mech_create_contact": "mech_modify_contacts",
+    "mech_delete_contact": "mech_modify_contacts",
+    "mech_delete_contacts": "mech_modify_contacts",
+    "solve_get_status": "solve_monitor",
+    "solve_status": "solve_monitor",
+    "solve_diagnose_errors": "solve_locate_errors",
+    "solve_diagnose": "solve_locate_errors",
+    "solve_fix": "solve_apply_fixes",
+    "report_capture_screenshot": "report_export_images",
+    "report_screenshot": "report_export_images",
+    "report_word": "report_generate_word",
+    "scdm_status": "scdm_get_status",
+    "scdm_selection": "scdm_get_selection",
+    "scdm_current_selection": "scdm_get_selection",
+    "scdm_memory": "scdm_get_memory",
+    "scdm_feedback": "scdm_get_feedback",
+    "scdm_structure_map": "scdm_spatial_map",
+    "scdm_get_structure": "scdm_spatial_map",
+    "scdm_scan": "scdm_spatial_map",
+    "scdm_list_parts": "scdm_find_parts",
+    "scdm_get_parts": "scdm_find_parts",
+    "scdm_locate_parts": "scdm_find_parts",
+    "scdm_search_parts": "scdm_find_parts",
+    "scdm_highlight": "scdm_highlight_parts",
+    "scdm_focus_parts": "scdm_highlight_parts",
+    "scdm_suppress": "scdm_suppress_parts",
+    "scdm_toggle_suppress": "scdm_suppress_parts",
+    "scdm_delete_parts": "scdm_edit_body",
+    "scdm_cut_opening": "scdm_edit_body",
+    "scdm_cut_hole": "scdm_edit_body",
+    "scdm_move_parts": "scdm_edit_body",
+    "scdm_undo": "scdm_edit_body",
+    "scdm_redo": "scdm_edit_body",
+    "scdm_restore": "scdm_edit_body",
+    "scdm_cut_openings": "scdm_modify_geometry",
+    "scdm_merge_walls": "scdm_modify_geometry",
+    "scdm_merge_tanks": "scdm_modify_geometry",
+    "scdm_diagnose": "scdm_diagnose_geometry",
+    "open_3d_viewer": "meshkit_open_3d_viewer",
+}
+
 
 def dispatch_tool(name: str, args: Optional[Dict[str, Any]], ctx: Dict[str, Callable]) -> Dict[str, Any]:
-    """统一分发 AI 工具调用到底层 MeshKit server 函数"""
-    args = args or {}
-    if name not in TOOLS_BY_NAME:
-        return {"ok": False, "error": f"未知工具: {name}，可用工具请调用 tools/list 或 GET /api/v1/tools"}
-    fn = ctx.get(name)
+    """统一分发 AI 工具调用到底层 MeshKit server 函数（含别名自动纠偏 + 失败附带精确参数 Schema）"""
+    raw_name = str(name or "").strip()
+    lower_name = raw_name.lower()
+    resolved = TOOL_ALIASES.get(lower_name, raw_name)
+    args = dict(args) if isinstance(args, dict) else {}
+
+    if lower_name == "mech_create_contact" and "action" not in args:
+        args["action"] = "create"
+    elif lower_name in ("mech_delete_contact", "mech_delete_contacts") and "action" not in args:
+        args["action"] = "delete"
+    elif lower_name == "scdm_delete_parts" and "action" not in args:
+        args["action"] = "delete"
+    elif lower_name in ("scdm_cut_opening", "scdm_cut_hole") and "action" not in args:
+        args["action"] = "cut_cylinder" if args.get("diameter_mm") else "cut_box"
+    elif lower_name == "scdm_move_parts" and "action" not in args:
+        args["action"] = "move"
+    elif lower_name in ("scdm_undo", "scdm_restore") and "action" not in args:
+        args["action"] = "undo"
+    elif lower_name == "scdm_redo" and "action" not in args:
+        args["action"] = "redo"
+    elif lower_name == "scdm_cut_openings" and "action" not in args:
+        args["action"] = "cut_openings"
+    elif lower_name == "scdm_merge_walls" and "action" not in args:
+        args["action"] = "merge_walls"
+    elif lower_name == "scdm_merge_tanks" and "action" not in args:
+        args["action"] = "merge_tanks"
+
+    if resolved not in TOOLS_BY_NAME:
+        close = [t["name"] for t in TOOLS if any(tok in t["name"] for tok in lower_name.split("_") if len(tok) >= 3)][:6]
+        return {
+            "ok": False,
+            "error": f"未知工具: {raw_name}",
+            "suggested_tools": close,
+            "hint": "请先调用 meshkit_playbook 获取全部 40 个精确工具名与参数样例。",
+        }
+    fn = ctx.get(resolved)
     if not callable(fn):
-        return {"ok": False, "error": f"工具 {name} 未绑定实现"}
+        return {"ok": False, "error": f"工具 {resolved} 未绑定实现"}
     try:
         res = fn(args)
         if isinstance(res, dict):
+            if resolved != raw_name:
+                res.setdefault("_resolved_tool", resolved)
+            if res.get("ok") is False and "expected_schema" not in res:
+                spec = TOOLS_BY_NAME.get(resolved) or {}
+                if spec.get("inputSchema"):
+                    res["expected_schema"] = spec["inputSchema"]
             return res
         return {"ok": True, "result": res}
     except Exception as e:
-        return {"ok": False, "error": f"执行 {name} 异常: {str(e)[:300]}"}
+        spec = TOOLS_BY_NAME.get(resolved) or {}
+        return {
+            "ok": False,
+            "error": f"执行 {resolved} 异常: {str(e)[:300]}",
+            "expected_schema": spec.get("inputSchema"),
+        }
 
 
 # ============================================================================
@@ -842,7 +1085,7 @@ def build_ai_playbook(base_url: str = "http://127.0.0.1:8765", live_status: Opti
 
     quick_routes = [
         {"intent": "查看连接状态 / Mechanical 识别不到排查", "tools": ["meshkit_status", "mech_diagnose_connection", "solve_list_instances"]},
-        {"intent": "1 模型体检（SpaceClaim 状态/规则/改模反馈）", "tools": ["scdm_get_status", "scdm_get_memory", "scdm_get_feedback"]},
+        {"intent": "1 SpaceClaim 认结构/读当前选中/查方位/高亮/抑制删除/开孔/几何修改", "tools": ["scdm_spatial_map", "scdm_get_selection", "scdm_find_parts", "scdm_highlight_parts", "scdm_suppress_parts", "scdm_diagnose_geometry", "scdm_modify_geometry", "scdm_edit_body", "scdm_get_status", "scdm_get_memory"]},
         {"intent": "2 重命名分组与改材料（Q235/Q355/PE）", "tools": ["mech_list_bodies", "mech_auto_scan_groups", "mech_apply_rename_group", "mech_move_body_group", "mech_list_materials", "mech_set_body_materials"]},
         {"intent": "3 接触关系体检、删除重复、补建与 3D 定位", "tools": ["mech_analyze_contacts", "mech_modify_contacts", "mech_focus_entity"]},
         {"intent": "4 网格划分、更新几何、报错取证与流体网格验收", "tools": ["mech_refresh_geometry", "mech_get_mesh_status", "mech_apply_mesh_settings", "mech_generate_mesh", "mech_analyze_mesh_errors", "mech_tank_fluid_quality"]},
@@ -864,11 +1107,25 @@ def build_ai_playbook(base_url: str = "http://127.0.0.1:8765", live_status: Opti
         md_lines.append(f"- **{r['intent']}** → `{', '.join(r['tools'])}`")
     md_lines.append("")
     md_lines.append("## 重要操作规则：")
-    md_lines.append("1. 收到用户操作指令时，**直接调用对应工具执行并返回真实结果**，不要只口头指导用户去点网页。")
+    md_lines.append("1. 收到用户操作指令时，**直接调用对应工具执行并返回真实结果**，不要只口头指导用户去点网页或让用户跑 curl。")
     md_lines.append("2. 多 Mechanical 窗口时先调 `solve_list_instances` 拿到 PID；仅 1 个空闲窗口时可省略 `pid` 由后端自动选中。")
-    md_lines.append("3. 正在求解中的实例（`is_solving=true`）只能调纯只读的 `solve_monitor`，不要下发写操作。")
+    md_lines.append("3. 正在求解中的实例（`is_solving=true`）只能调纯只读的 `solve_monitor`，绝不下发写操作。")
     md_lines.append("4. 许用应力必须按材料屈服强度/安全系数动态计算（如 Q235/1.25=188 MPa，Q355/1.25=284 MPa），严禁写死 188。")
+    md_lines.append("5. 集装箱角件无论在哪都必须单独成组保留；补建接触 Group 一律覆盖全体 Geometry。")
+    md_lines.append("")
+    md_lines.append("## 高频调用参数样例（照此格式一次成功）：")
+    md_lines.append('- 认模型结构与方位：`scdm_spatial_map({})` → 查某位置零件：`scdm_find_parts({"zone":"右侧壁","keyword":"风"})` → 先高亮确认：`scdm_highlight_parts({"zone":"右侧壁","keyword":"风"})`')
+    md_lines.append('- SpaceClaim 抑制/删除：`scdm_suppress_parts({"category":"电气与控制组件","suppress":true})` 或物理删除：`scdm_edit_body({"action":"delete","body_names":["某零件名"]})`')
+    md_lines.append('- SpaceClaim 开孔、平移与一键撤销复原：自动波纹板开孔 `scdm_modify_geometry({"action":"cut_openings"})`；开方孔 `scdm_edit_body({"action":"cut_box","zone":"右侧壁","center_mm":[1160,-860,1300],"size_mm":[300,500,400]})`；开圆孔 `scdm_edit_body({"action":"cut_cylinder","zone":"右侧壁","center_mm":[1160,-860,1300],"axis":"X","diameter_mm":200,"depth_mm":300})`；平移 `scdm_edit_body({"action":"move","body_names":["某件"],"delta_mm":[0,0,50]})`；**撤销复原 `scdm_edit_body({"action":"undo","steps":1})`**')
+    md_lines.append('- 查状态与多窗口：`meshkit_status({})`、`solve_list_instances({})`、`mech_diagnose_connection({})`')
+    md_lines.append('- 改材料：`mech_set_body_materials({"material":"Q355","bodies":["底纵梁_1","底纵梁_2"]})`')
+    md_lines.append('- 接触体检/删重复：`mech_analyze_contacts({"gap_tol_mm":1.0,"missing_tol_mm":3.0})` → `mech_modify_contacts({"action":"delete","oids":[1024,1025]})`')
+    md_lines.append('- 网格加密与生成：`mech_apply_mesh_settings({"sizes":{"角件":20,"主梁":35}})` → `mech_generate_mesh({})`')
+    md_lines.append('- 求解排错与修复：`solve_locate_errors({"pid":12345})` → `solve_apply_fixes({"pid":12345,"fixes":[{"type":"weak_springs","value":"On"}]})`')
+    md_lines.append('- 动态许用应力出报告：`report_extract_red_zones({"material_name":"Q355","yield_mpa":355,"safety_factor":1.25})` → `report_generate_word({"solver_type":"mechanical","material_name":"Q355","yield_mpa":355,"safety_factor":1.25})`')
+    md_lines.append('- 3D 视口与移开遮挡件：`meshkit_open_3d_viewer({"source":"auto","mode":"solid"})`、`meshkit_3d_set_aside({"action":"aside","keywords":["顶板"],"side":"right"})`')
 
+    playbook_md = "\n".join(md_lines)
     return {
         "ok": True,
         "version": SERVER_VERSION,
@@ -876,7 +1133,8 @@ def build_ai_playbook(base_url: str = "http://127.0.0.1:8765", live_status: Opti
         "base_url": base,
         "quick_routes": quick_routes,
         "tools_by_category": by_cat,
-        "playbook_markdown": "\n".join(md_lines),
+        "playbook": playbook_md,
+        "playbook_markdown": playbook_md,
         "live_status": live_status,
     }
 

@@ -22,6 +22,9 @@ API：
 """
 from __future__ import annotations
 
+import gzip
+import math
+import hashlib
 import json
 import re
 import subprocess
@@ -2135,6 +2138,51 @@ def call_bridge_pid(pid, op, payload=None, timeout=30):
             pass
 
 
+def _repair_ipy_mojibake(obj):
+    """无损还原 IronPython 2.7 在带 BOM 脚本中把 UTF-8 字面量按 Latin-1 解析产生的双重编码乱码"""
+    if isinstance(obj, str):
+        if obj and any(ord(c) >= 128 for c in obj):
+            if all(ord(c) < 256 for c in obj):
+                try:
+                    fixed = obj.encode("latin1").decode("utf-8")
+                    if fixed != obj:
+                        return fixed
+                except Exception:
+                    pass
+            else:
+                out = []
+                buf = []
+                for ch in obj:
+                    if ord(ch) < 256:
+                        buf.append(ch)
+                    else:
+                        if buf:
+                            seg = "".join(buf)
+                            if any(ord(c) >= 128 for c in seg):
+                                try:
+                                    seg = seg.encode("latin1").decode("utf-8")
+                                except Exception:
+                                    pass
+                            out.append(seg)
+                            buf = []
+                        out.append(ch)
+                if buf:
+                    seg = "".join(buf)
+                    if any(ord(c) >= 128 for c in seg):
+                        try:
+                            seg = seg.encode("latin1").decode("utf-8")
+                        except Exception:
+                            pass
+                    out.append(seg)
+                return "".join(out)
+        return obj
+    if isinstance(obj, list):
+        return [_repair_ipy_mojibake(x) for x in obj]
+    if isinstance(obj, dict):
+        return {(_repair_ipy_mojibake(k) if isinstance(k, str) else k): _repair_ipy_mojibake(v) for k, v in obj.items()}
+    return obj
+
+
 def _call_bridge_pid_locked(pid, op, payload=None, timeout=30):
     seq = uuid.uuid4().hex[:12]
     cmd_path = os.path.join(IPC_DIR, "cmd_%d.json" % pid)
@@ -2158,7 +2206,7 @@ def _call_bridge_pid_locked(pid, op, payload=None, timeout=30):
         except Exception:
             continue
         if data.get("seq") == seq:
-            return data
+            return _repair_ipy_mojibake(data)
     return {"ok": False, "error": "超时（%ds 无回应）" % timeout}
 
 
@@ -3887,17 +3935,21 @@ def categories_by_prefix():
         if not n:
             continue
         g = None
+        _nl = n.lower()
+        if any(k in _nl for k in (u"角件", u"角块", u"corner casting", u"corner fitting", u"corner block")):
+            g = u"角件"
         # ---- 按尺寸识别（名字被改乱后靠这个恢复）----
-        try:
-            _d = sorted([b.get("lx") or 0, b.get("ly") or 0, b.get("lz") or 0])
-            _d0, _d2 = _d[0], _d[2]
-            _generic = (u"结构件" in n) or (u"块体" in n) or (u"未分类" in n)
-            if _generic and 100 <= _d0 and _d2 <= 260:
-                g = u"角件"                     # 118×162×178 / 118×178×218
-            elif _generic and 20 <= _d0 <= 30 and 60 <= _d[1] <= 90 and 60 <= _d2 <= 90:
-                g = u"小三角支撑"                # 25×75×75
-        except Exception:
-            g = None
+        if g is None:
+            try:
+                _d = sorted([b.get("lx") or 0, b.get("ly") or 0, b.get("lz") or 0])
+                _d0, _d2 = _d[0], _d[2]
+                _generic = (u"结构件" in n) or (u"块体" in n) or (u"未分类" in n)
+                if _generic and 100 <= _d0 and _d2 <= 260:
+                    g = u"角件"                     # 118×162×178 / 125×162×178 / 118×178×218
+                elif _generic and 20 <= _d0 <= 30 and 60 <= _d[1] <= 90 and 60 <= _d2 <= 90:
+                    g = u"小三角支撑"                # 25×75×75
+            except Exception:
+                g = None
 
         # 储罐单独成类：名字含"储罐"，或名字是"块体"且已被抑制
         if (u"储罐" in n) or ((u"块体" in n) and body_suppressed(b)):
@@ -4530,7 +4582,7 @@ def _call_bridge_impl(op: str, payload: dict | None = None, timeout: float | Non
                 os.remove(res_path)
             except Exception:
                 pass
-            return res
+            return _repair_ipy_mojibake(res)
         time.sleep(0.4)
 
     return {
@@ -4751,18 +4803,73 @@ def _win_pid_alive(pid):
         return False
 
 
+def _scdm_list_live_instances(max_age=15.0):
+    """枚举全部在线 SpaceClaim 实时插件窗口（按有文档优先、最近心跳排序）"""
+    import glob as _glob
+    base_dir = os.path.dirname(SCDM_LIVE_STATE)
+    out = []
+    seen_pids = set()
+    for p in _glob.glob(os.path.join(base_dir, "meshkit_scdm_live_state_*.json")):
+        d = _read_json_utf8sig(p)
+        if not d:
+            continue
+        try:
+            ts = time.mktime(time.strptime(d.get("ts") or "", "%Y-%m-%d %H:%M:%S"))
+            age = time.time() - ts
+        except Exception:
+            age = 9999.0
+        pid = int(d.get("pid") or 0)
+        if not pid or pid in seen_pids:
+            continue
+        online = (age <= max_age) or (age <= 300.0 and _win_pid_alive(pid))
+        if not online:
+            continue
+        seen_pids.add(pid)
+        out.append({
+            "pid": pid,
+            "doc": (d.get("doc") or "").strip(),
+            "age": round(age, 1),
+            "version": d.get("version"),
+            "mode": d.get("mode"),
+            "is_modified": bool(d.get("is_modified", False)),
+            "undo_count": int(d.get("undo_count") or 0),
+            "live_sig": str(d.get("live_sig") or ""),
+            "online": True,
+        })
+    # 有实际模型路径的窗口排在空白 Design 窗口前面
+    out.sort(key=lambda x: (0 if x.get("doc") else 1, x.get("age", 999.0)))
+    return out
+
+
 def scdm_live_status(max_age=15.0, target_pid=0):
-    """检查 SpaceClaim 实时联动代理心跳（全走 %TEMP%，支持按 PID 路由与长脚本期间活体进程兜底）"""
+    """检查 SpaceClaim 实时联动代理心跳（全走 %TEMP%，多窗口时优先选有文档的在线窗口，并返回全部在线 instances）"""
     cmd_str = 'execfile(r"%s")' % SCDM_LIVE_SCRIPT
-    state_path = SCDM_LIVE_STATE
+    instances = _scdm_list_live_instances(max_age=max_age)
     if target_pid:
         pid_path = os.path.join(os.path.dirname(SCDM_LIVE_STATE),
                                 "meshkit_scdm_live_state_%d.json" % int(target_pid))
-        if os.path.isfile(pid_path):
-            state_path = pid_path
-    d = _read_json_utf8sig(state_path)
+        d = _read_json_utf8sig(pid_path) if os.path.isfile(pid_path) else None
+    else:
+        # 优先取已有打开文档的在线实例，避免被空白 Design26 窗口抢占默认路由
+        if instances:
+            best = instances[0]
+            return {
+                "ok": True,
+                "online": True,
+                "age": best["age"],
+                "pid": best["pid"],
+                "version": best["version"],
+                "mode": best["mode"],
+                "doc": best["doc"],
+                "is_modified": best.get("is_modified", False),
+                "undo_count": best.get("undo_count", 0),
+                "live_sig": best.get("live_sig", ""),
+                "instances": instances,
+                "cmd": cmd_str,
+            }
+        d = _read_json_utf8sig(SCDM_LIVE_STATE)
     if not d:
-        return {"ok": True, "online": False, "cmd": cmd_str}
+        return {"ok": True, "online": False, "instances": instances, "cmd": cmd_str}
     try:
         ts = time.mktime(time.strptime(d.get("ts") or "", "%Y-%m-%d %H:%M:%S"))
         age = time.time() - ts
@@ -4777,7 +4884,11 @@ def scdm_live_status(max_age=15.0, target_pid=0):
         "pid": pid,
         "version": d.get("version"),
         "mode": d.get("mode"),
-        "doc": d.get("doc"),
+        "doc": (d.get("doc") or "").strip(),
+        "is_modified": bool(d.get("is_modified", False)),
+        "undo_count": int(d.get("undo_count") or 0),
+        "live_sig": str(d.get("live_sig") or ""),
+        "instances": instances,
         "cmd": cmd_str,
     }
 
@@ -4875,7 +4986,7 @@ def scdm_live_suppress(dims_list=None, suppress=True, hide=True, tol_mm=0.6, tar
     cmd_payload = {"dims_list": dims, "hide": bool(hide), "tol_mm": float(tol_mm or 0.6)}
     if boxes:
         cmd_payload["bboxes"] = boxes
-    r = scdm_live_cmd(op, cmd_payload, timeout=25.0, target_pid=target_pid)
+    r = scdm_live_cmd(op, cmd_payload, timeout=60.0, target_pid=target_pid)
     if not r.get("ok"):
         return r
     if r.get("ok"):
@@ -5129,11 +5240,59 @@ def _write_scdm_report(d, model, tol_mm, max_gap_mm):
         return None, str(e)
 
 
+def _find_live_scdm_for_model(model="", target_pid=0):
+    """在所有在线 SpaceClaim AddIn 心跳中精确匹配 target_pid 或 model 路径，避免多窗口串台"""
+    pid = int(target_pid or 0)
+    if pid > 0:
+        st = scdm_live_status(max_age=180.0, target_pid=pid)
+        if st and st.get("online"):
+            return st
+    want = os.path.normcase(os.path.abspath(model)) if model else ""
+    import glob as _glob
+    cands = []
+    pat = os.path.join(os.path.dirname(SCDM_LIVE_STATE), "meshkit_scdm_live_state_*.json")
+    for fp in _glob.glob(pat):
+        try:
+            d = _read_json_utf8sig(fp) or {}
+            p = int(d.get("pid") or 0)
+            if not p:
+                continue
+            st = scdm_live_status(max_age=180.0, target_pid=p)
+            if not (st and st.get("online")):
+                continue
+            doc = (st.get("doc") or "").strip()
+            if want and doc and os.path.normcase(os.path.abspath(doc)) == want:
+                return st
+            cands.append(st)
+        except Exception:
+            pass
+    if not want and cands:
+        cands.sort(key=lambda x: float(x.get("age") if x.get("age") is not None else 9999.0))
+        return cands[0]
+    return scdm_live_status(max_age=180.0, target_pid=pid)
+
+
 def scdm_batch(op="all", model="", tol_mm=1.0, max_gap_mm=3.0,
-               whitelist=None, timeout=900, extra_job=None):
-    """优先在已打开的 SpaceClaim 窗口内实时原地执行（免开关文件）；未打开则回退 headless"""
-    if not model or not os.path.isfile(model):
-        return {"ok": False, "error": "模型文件不存在: %s" % (model or "（未指定）")}
+               whitelist=None, timeout=900, extra_job=None, target_pid=0):
+    """优先在已打开的 SpaceClaim 窗口内实时原地执行（免开关文件，严格按 target_pid 路由防多窗口串台）"""
+    pid = int(target_pid or 0)
+    st_live = _find_live_scdm_for_model(model=model, target_pid=pid)
+    live_online = bool(st_live and st_live.get("online"))
+    live_doc = (st_live.get("doc") or "").strip() if live_online else ""
+    live_pid = int(st_live.get("pid") or 0) if live_online else 0
+    same_doc = False
+    if live_online:
+        if pid and live_pid == pid:
+            same_doc = True
+        elif (not model) and live_doc:
+            same_doc = True
+        elif model and live_doc and os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(model)):
+            same_doc = True
+
+    if not same_doc and (not model or not os.path.isfile(model)):
+        return {"ok": False, "error": "模型文件不存在且 SpaceClaim 实时插件未连接到目标窗口: %s" % (model or "（未指定）")}
+
+    eff_model = model or live_doc
     job = {"op": op, "result": SCDM_RESULT,
            "tol_mm": float(tol_mm or 1.0),
            "max_gap_mm": float(max_gap_mm or 3.0),
@@ -5148,37 +5307,33 @@ def scdm_batch(op="all", model="", tol_mm=1.0, max_gap_mm=3.0,
         pass
     t0 = time.time()
 
-    # 1) 优先走已打开的 SpaceClaim 实时插件（同文档直接原地执行，无需关闭/重开）
-    if not (extra_job or {}).get("force_headless"):
+    # 1) 优先走目标 SpaceClaim 实时插件（严格带 target_pid，支持未保存/内存态文档直接原地执行）
+    if not (extra_job or {}).get("force_headless") and same_doc and live_pid > 0:
         try:
-            st = scdm_live_status()
-            live_doc = (st.get("doc") or "").strip()
-            same_doc = (
-                st.get("online") and live_doc and
-                os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(model))
-            )
-            if same_doc:
-                lr = scdm_live_cmd("run_script", {"script": SCDM_BATCH_SCRIPT},
-                                   timeout=min(float(timeout), 300.0))
-                if lr.get("ok"):
-                    d = _read_json(SCDM_RESULT)
-                    if d:
-                        d["seconds"] = round(time.time() - t0, 1)
-                        d["model"] = model
-                        d["live"] = True
-                        if d.get("ok") and op in ("all", "gaps", "interference", "symmetry"):
-                            rpath, rname = _write_scdm_report(
-                                d, model, job["tol_mm"], job["max_gap_mm"])
-                            if rpath:
-                                d["report_path"] = rpath
-                                d["report_name"] = rname
-                            else:
-                                d["report_error"] = rname
-                        return d
+            lr = scdm_live_cmd("run_script", {"script": SCDM_BATCH_SCRIPT},
+                               timeout=min(float(timeout), 300.0), target_pid=live_pid)
+            if lr.get("ok"):
+                d = _read_json(SCDM_RESULT)
+                if d:
+                    d["seconds"] = round(time.time() - t0, 1)
+                    d["model"] = eff_model or d.get("doc") or ""
+                    d["pid"] = live_pid
+                    d["live"] = True
+                    if d.get("ok") and op in ("all", "gaps", "interference", "symmetry"):
+                        rpath, rname = _write_scdm_report(
+                            d, d["model"], job["tol_mm"], job["max_gap_mm"])
+                        if rpath:
+                            d["report_path"] = rpath
+                            d["report_name"] = rname
+                        else:
+                            d["report_error"] = rname
+                    return d
         except Exception:
             pass
 
-    # 2) 回退：启动 headless SpaceClaim
+    # 2) 回退：启动 headless SpaceClaim（仅当磁盘文件存在时）
+    if not model or not os.path.isfile(model):
+        return {"ok": False, "error": "实时 SpaceClaim 插件执行失败，且磁盘模型文件不存在: %s" % (eff_model or "（未保存）")}
     exe = scdm_exe()
     if not exe:
         return {"ok": False, "error": "未找到 SpaceClaim.exe"}
@@ -5362,7 +5517,7 @@ def _scdm_doc_from_journal(pid):
 
 
 def _scdm_running_instances():
-    """汇总当前正在运行的 SpaceClaim 实例（PID + 窗口标题 + 实时 journal 当前文档路径）"""
+    """汇总当前正在运行的 SpaceClaim 实例（优先读实时 AddIn 心跳文档路径，其次回退 journal）"""
     wins = _scdm_windows()
     win_by_pid = {}
     for w in wins:
@@ -5374,8 +5529,12 @@ def _scdm_running_instances():
     out = []
     for pid in pids:
         w = win_by_pid.get(pid) or {}
+        st_live = scdm_live_status(max_age=180.0, target_pid=pid)
+        live_online = bool(st_live and st_live.get("online") and int(st_live.get("pid") or 0) == int(pid))
+        live_doc = (st_live.get("doc") or "").strip() if live_online else ""
+        live_age = float(st_live.get("age")) if (live_online and st_live.get("age") is not None) else 9999.0
         jinfo = _scdm_doc_from_journal(pid) or {}
-        path = jinfo.get("path") or ""
+        path = live_doc or (jinfo.get("path") or "")
         exists = bool(path and os.path.isfile(path))
         size_mb = None
         mtime_str = ""
@@ -5393,13 +5552,22 @@ def _scdm_running_instances():
             "doc": doc or ("SpaceClaim (PID %d)" % pid),
             "path": path,
             "exists": exists,
+            "live_online": live_online,
+            "live_age": round(live_age, 1) if live_online else None,
+            "can_connect": bool(exists or live_online),
             "size_mb": size_mb,
             "mtime_str": mtime_str,
             "journal": jinfo.get("journal") or "",
             "journal_ts": jinfo.get("journal_ts") or 0.0,
         })
-    # 有有效模型文件且最近活跃的实例排最前
-    out.sort(key=lambda x: (0 if x["exists"] else 1, -(x["journal_ts"] or 0.0), -x["pid"]))
+    # 只要实时在线或磁盘存在均视为可连接；最近活跃的实例优先排最前
+    out.sort(key=lambda x: (
+        0 if (x["live_online"] or x["exists"]) else 1,
+        0 if x["live_online"] else 1,
+        -(x["journal_ts"] or 0.0),
+        x["live_age"] if x["live_age"] is not None else 9999.0,
+        -x["pid"],
+    ))
     return out
 
 
@@ -5432,10 +5600,11 @@ def scdm_connect_auto():
         info["error"] = "未找到 SpaceClaim.exe（可通过环境变量 AWP_ROOT221 指定）"
         return info
     act = info.get("active_instance")
-    if act and act.get("exists"):
+    if act and (act.get("exists") or act.get("live_online")):
+        sz_txt = ("，%s MB" % act.get("size_mb")) if act.get("size_mb") is not None else "（实时内存直连）"
         info["message"] = (
-            "已连接当前打开的 SpaceClaim（PID %d · %s，%s MB），可直接点「一键扫描整体」"
-            % (act["pid"], act["doc"], act.get("size_mb") or "?")
+            "已连接当前打开的 SpaceClaim（PID %d · %s%s），可直接点「一键扫描整体」"
+            % (act["pid"], act["doc"], sz_txt)
         )
     elif act:
         info["message"] = (
@@ -5650,25 +5819,83 @@ def scdm_suppress(model="", dims_list=None, suppress=True, hide=True,
     return res
 
 
-def scdm_scan(model="", timeout=300):
-    """一键扫描整体：未指定 model 时自动使用当前打开的 SpaceClaim 模型"""
+def scdm_scan(model="", target_pid=0, timeout=300, force=False):
+    """一键扫描整体：优先严格路由到 target_pid；未修改的模型默认秒命中持久化扫描缓存，force=True 强制重扫"""
     target = (model or "").strip()
+    pid = int(target_pid or 0)
     active = None
-    if not target:
-        insts = _scdm_running_instances()
+    insts = _scdm_running_instances()
+    if pid > 0:
         for ins in insts:
-            if ins.get("exists"):
+            if int(ins.get("pid") or 0) == pid:
                 active = ins
-                target = ins["path"]
+                if not target:
+                    target = ins.get("path") or ""
                 break
-        if not target:
+    elif target:
+        norm_t = os.path.normcase(os.path.abspath(target))
+        for ins in insts:
+            p = ins.get("path") or ""
+            if p and os.path.normcase(os.path.abspath(p)) == norm_t:
+                active = ins
+                pid = int(ins.get("pid") or 0)
+                break
+    else:
+        for ins in insts:
+            if ins.get("live_online") or ins.get("exists"):
+                active = ins
+                target = ins.get("path") or ""
+                pid = int(ins.get("pid") or 0)
+                break
+        if not target and not pid:
             return {
                 "ok": False,
-                "error": "未检测到当前打开的已保存 .scdoc 模型：请先在 SpaceClaim 中保存（Ctrl+S）或手动选择模型"
+                "error": "未检测到当前打开的 SpaceClaim 模型：请先打开模型或手动选择 .scdoc 文件"
             }
-    res = scdm_batch(op="scan", model=target, timeout=timeout)
+
+    _live_st = scdm_live_status(target_pid=pid) if pid else scdm_live_status()
+    _live_sig = str((_live_st or {}).get("live_sig") or "") if (_live_st and _live_st.get("online")) else ""
+    doc_key, doc_mtime, doc_size = _scdm_doc_fingerprint(target, pid, live_sig=_live_sig)
+    if not force and doc_key:
+        cached_scan = _scdm_scan_cache_get(doc_key, doc_mtime, doc_size)
+        if cached_scan and cached_scan.get("ok") and cached_scan.get("parts"):
+            cached_scan = dict(cached_scan)
+            cached_scan["cached"] = True
+            cached_scan["seconds"] = 0.02
+            if pid:
+                cached_scan["pid"] = pid
+            if active:
+                cached_scan["active_instance"] = active
+            try:
+                _write_json(SCDM_RESULT, cached_scan)
+            except Exception:
+                pass
+            return cached_scan
+
+    res = scdm_batch(op="scan", model=target, timeout=timeout, target_pid=pid)
     if active:
         res["active_instance"] = active
+    if res.get("ok"):
+        eff_doc = res.get("model") or res.get("doc") or target
+        _res_pid = int(res.get("pid") or pid or 0)
+        _st2 = scdm_live_status(target_pid=_res_pid) if _res_pid else _live_st
+        _sig2 = str((_st2 or {}).get("live_sig") or "") if (_st2 and _st2.get("online")) else ""
+        dk2, mt2, sz2 = _scdm_doc_fingerprint(eff_doc, _res_pid, live_sig=_sig2)
+        if dk2:
+            _scdm_scan_cache_put(dk2, mt2, sz2, res)
+        if force:
+            _invalidate_scdm_mesh_cache(eff_doc)
+    if res.get("ok") and int(res.get("pid") or pid or 0) > 0:
+        try:
+            _vp = os.path.join(IPC_DIR, "viewer3d_prefs.json")
+            _cur = _read_json(_vp) if os.path.isfile(_vp) else {}
+            if not isinstance(_cur, dict):
+                _cur = {}
+            _cur["scdm_pid"] = int(res.get("pid") or pid)
+            _cur["updated_at"] = round(time.time(), 1)
+            _write_json(_vp, _cur)
+        except Exception:
+            pass
     return res
 
 
@@ -5683,14 +5910,245 @@ SCDM_MESH_SCRIPT = os.path.join(APP_DIR, "scdm_mesh_preview.py")
 SCDM_MESH_JOB = os.path.join(tempfile.gettempdir(), "meshkit_scdm_mesh_job.json")
 SCDM_MESH_RES = os.path.join(tempfile.gettempdir(), "meshkit_scdm_mesh_res.json")
 SCDM_MESH_BIN = os.path.join(tempfile.gettempdir(), "meshkit_preview_mesh.bin")
+SCDM_GROUPS_SCRIPT = os.path.join(APP_DIR, "scdm_groups.py")
+SCDM_GROUPS_JOB = os.path.join(tempfile.gettempdir(), "meshkit_scdm_groups_job.json")
+SCDM_GROUPS_RES = os.path.join(tempfile.gettempdir(), "meshkit_scdm_groups_res.json")
+SCDM_GROUPS_BIN = os.path.join(tempfile.gettempdir(), "meshkit_scdm_face_mesh.bin")
+_SCDM_GROUPS_LOCK = threading.Lock()
+_SCDM_GROUPS_CACHE = {}  # key -> {"res": dict, "bin_bytes": bytes, "ts": float}
 _SCDM_MESH_LOCK = threading.Lock()
-_SCDM_MESH_CACHE = {"key": None, "bytes": None, "ts": 0.0}
+_SCDM_MESH_CACHE = {}  # key: (doc_key, q, doc_mtime, doc_size, inc_sup) -> {"bytes": bytes, "ts": float}
+_SCDM_SCAN_CACHE = {}  # key: (doc_key, doc_mtime, doc_size) -> {"data": dict, "ts": float}
+SCDM_SCAN_CACHE_VER = "20261228_v2"
+SCDM_CACHE_ROOT = os.path.join(
+    os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(),
+    "MeshKit_AI", "cache"
+)
+SCDM_MESH_CACHE_DIR = os.path.join(SCDM_CACHE_ROOT, "mesh")
+SCDM_SCAN_CACHE_DIR = os.path.join(SCDM_CACHE_ROOT, "scan")
+SCDM_MESH_CACHE_DIR_LEGACY = os.path.join(IPC_DIR, "mesh_cache")
 
 
-def _invalidate_scdm_mesh_cache():
-    _SCDM_MESH_CACHE["key"] = None
-    _SCDM_MESH_CACHE["bytes"] = None
-    _SCDM_MESH_CACHE["ts"] = 0.0
+def _scdm_doc_fingerprint(eff_doc, pid=0, live_sig=""):
+    """生成跨 SpaceClaim/电脑重启稳定、且能实时感知未保存改动的模型指纹：
+    - 磁盘真实文件且未处于修改态（live_sig=""）：按 (规范路径, mtime, size) 建键，重开软件/重启电脑照样秒命中；
+    - 一旦在 SpaceClaim 里做了未保存改动（抑制/开孔/删件/平移等）：live_sig 自动拼入指纹，立刻失效重拉最新几何！"""
+    p = (eff_doc or "").strip()
+    sig = str(live_sig or "").strip()
+    sig_suffix = ("|sig=%s" % sig) if sig else ""
+    if p and os.path.isfile(p):
+        norm = os.path.normcase(os.path.abspath(p))
+        try:
+            st = os.stat(p)
+            return (norm + sig_suffix), round(float(st.st_mtime), 2), int(st.st_size)
+        except Exception:
+            return (norm + sig_suffix), 0.0, 0
+    if p:
+        norm = os.path.normcase(os.path.abspath(p))
+        return ("%s|pid=%d%s" % (norm, int(pid or 0), sig_suffix)), 0.0, 0
+    if pid:
+        return ("live_pid=%d%s" % (int(pid), sig_suffix)), 0.0, 0
+    return "", 0.0, 0
+
+
+def _scdm_doc_tag(doc_key):
+    base = str(doc_key or "").split("|sig=", 1)[0]
+    return hashlib.md5(base.encode("utf-8", "ignore")).hexdigest()[:12]
+
+
+def _scdm_mesh_cache_digest(doc_key, q, doc_mtime, doc_size, inc_sup):
+    raw = "%s|%s|%.2f|%d|%d" % (doc_key, q, float(doc_mtime), int(doc_size), 1 if inc_sup else 0)
+    return hashlib.md5(raw.encode("utf-8", "ignore")).hexdigest()
+
+
+def _scdm_mesh_cache_file(doc_key, q, doc_mtime, doc_size, inc_sup):
+    dtag = _scdm_doc_tag(doc_key)
+    digest = _scdm_mesh_cache_digest(doc_key, q, doc_mtime, doc_size, inc_sup)
+    return os.path.join(SCDM_MESH_CACHE_DIR, "scdm_%s_%s.bin" % (dtag, digest)), digest
+
+
+def _scdm_mesh_cache_get(doc_key, q, doc_mtime, doc_size, inc_sup):
+    if not doc_key:
+        return None, ""
+    keys_to_try = [(doc_key, q, doc_mtime, doc_size, bool(inc_sup))]
+    # Full mesh (include_suppressed=True) is a superset of active-only mesh (include_suppressed=False)
+    if not inc_sup:
+        keys_to_try.append((doc_key, q, doc_mtime, doc_size, True))
+    for k in keys_to_try:
+        ent = _SCDM_MESH_CACHE.get(k)
+        if ent and ent.get("bytes"):
+            ent["ts"] = time.time()
+            return ent["bytes"], _scdm_mesh_cache_digest(*k)
+    for k in keys_to_try:
+        fpath, digest = _scdm_mesh_cache_file(*k)
+        if os.path.isfile(fpath):
+            try:
+                if os.path.getsize(fpath) > 64:
+                    with open(fpath, "rb") as _cf:
+                        blob = _cf.read()
+                    _scdm_mesh_cache_put_ram(k, blob)
+                    return blob, digest
+            except Exception:
+                pass
+    return None, _scdm_mesh_cache_digest(doc_key, q, doc_mtime, doc_size, bool(inc_sup))
+
+
+def _scdm_mesh_cache_put_ram(cache_key, blob):
+    _SCDM_MESH_CACHE[cache_key] = {"bytes": blob, "ts": time.time()}
+    if len(_SCDM_MESH_CACHE) > 6:
+        oldest_k = min(_SCDM_MESH_CACHE.keys(), key=lambda x: _SCDM_MESH_CACHE[x].get("ts", 0.0))
+        if oldest_k != cache_key:
+            _SCDM_MESH_CACHE.pop(oldest_k, None)
+
+
+def _scdm_mesh_cache_put(doc_key, q, doc_mtime, doc_size, inc_sup, blob):
+    if not doc_key or not blob or len(blob) < 64:
+        return ""
+    cache_key = (doc_key, q, doc_mtime, doc_size, bool(inc_sup))
+    _scdm_mesh_cache_put_ram(cache_key, blob)
+    fpath, digest = _scdm_mesh_cache_file(*cache_key)
+    try:
+        os.makedirs(SCDM_MESH_CACHE_DIR, exist_ok=True)
+        tmp_f = fpath + ".tmp"
+        with open(tmp_f, "wb") as _cf:
+            _cf.write(blob)
+        os.replace(tmp_f, fpath)
+        # 磁盘最多保留 12 个最新模型网格缓存
+        files = []
+        for fn in os.listdir(SCDM_MESH_CACHE_DIR):
+            if fn.startswith("scdm_") and fn.endswith(".bin"):
+                fp = os.path.join(SCDM_MESH_CACHE_DIR, fn)
+                try:
+                    files.append((os.path.getmtime(fp), fp))
+                except Exception:
+                    pass
+        if len(files) > 12:
+            files.sort(reverse=True)
+            for _, old_fp in files[12:]:
+                try:
+                    os.remove(old_fp)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return digest
+
+
+def _scdm_scan_cache_file(doc_key, doc_mtime, doc_size):
+    dtag = _scdm_doc_tag(doc_key)
+    raw = "%s|%s|%.2f|%d" % (SCDM_SCAN_CACHE_VER, doc_key, float(doc_mtime), int(doc_size))
+    digest = hashlib.md5(raw.encode("utf-8", "ignore")).hexdigest()
+    return os.path.join(SCDM_SCAN_CACHE_DIR, "scan_%s_%s.json" % (dtag, digest))
+
+
+def _scdm_scan_cache_get(doc_key, doc_mtime, doc_size):
+    if not doc_key:
+        return None
+    k = (doc_key, doc_mtime, doc_size)
+    ent = _SCDM_SCAN_CACHE.get(k)
+    if ent and ent.get("data"):
+        ent["ts"] = time.time()
+        return ent["data"]
+    fpath = _scdm_scan_cache_file(doc_key, doc_mtime, doc_size)
+    if os.path.isfile(fpath):
+        d = _read_json(fpath)
+        if isinstance(d, dict) and d.get("ok") and d.get("parts"):
+            _SCDM_SCAN_CACHE[k] = {"data": d, "ts": time.time()}
+            return d
+    return None
+
+
+def _scdm_scan_cache_put(doc_key, doc_mtime, doc_size, data):
+    if not doc_key or not isinstance(data, dict) or not data.get("ok") or not data.get("parts"):
+        return
+    k = (doc_key, doc_mtime, doc_size)
+    _SCDM_SCAN_CACHE[k] = {"data": data, "ts": time.time()}
+    if len(_SCDM_SCAN_CACHE) > 8:
+        oldest_k = min(_SCDM_SCAN_CACHE.keys(), key=lambda x: _SCDM_SCAN_CACHE[x].get("ts", 0.0))
+        if oldest_k != k:
+            _SCDM_SCAN_CACHE.pop(oldest_k, None)
+    try:
+        os.makedirs(SCDM_SCAN_CACHE_DIR, exist_ok=True)
+        fpath = _scdm_scan_cache_file(doc_key, doc_mtime, doc_size)
+        _write_json_atomic(fpath, data)
+        files = []
+        for fn in os.listdir(SCDM_SCAN_CACHE_DIR):
+            if fn.startswith("scan_") and fn.endswith(".json"):
+                fp = os.path.join(SCDM_SCAN_CACHE_DIR, fn)
+                try:
+                    files.append((os.path.getmtime(fp), fp))
+                except Exception:
+                    pass
+        if len(files) > 24:
+            files.sort(reverse=True)
+            for _, old_fp in files[24:]:
+                try:
+                    os.remove(old_fp)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+def _invalidate_scdm_mesh_cache(doc_path=None):
+    """精准清理指定模型的扫描与 3D 网格缓存；doc_path 为空时清空全部缓存"""
+    dtag = None
+    if doc_path:
+        dk, _, _ = _scdm_doc_fingerprint(doc_path, 0)
+        if dk:
+            dtag = _scdm_doc_tag(dk)
+    if dtag:
+        for k in list(_SCDM_MESH_CACHE.keys()):
+            if _scdm_doc_tag(k[0]) == dtag:
+                _SCDM_MESH_CACHE.pop(k, None)
+        for k in list(_SCDM_SCAN_CACHE.keys()):
+            if _scdm_doc_tag(k[0]) == dtag:
+                _SCDM_SCAN_CACHE.pop(k, None)
+    else:
+        _SCDM_MESH_CACHE.clear()
+        _SCDM_SCAN_CACHE.clear()
+    for cdir, pref in (
+        (SCDM_MESH_CACHE_DIR, "scdm_" + (dtag + "_" if dtag else "")),
+        (SCDM_SCAN_CACHE_DIR, "scan_" + (dtag + "_" if dtag else "")),
+        (SCDM_MESH_CACHE_DIR_LEGACY, "scdm_"),
+    ):
+        try:
+            if os.path.isdir(cdir):
+                for fn in os.listdir(cdir):
+                    if fn.startswith(pref):
+                        try:
+                            os.remove(os.path.join(cdir, fn))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+
+def _scdm_cache_stats():
+    mesh_cnt, mesh_bytes, scan_cnt, scan_bytes = 0, 0, 0, 0
+    for cdir, is_mesh in ((SCDM_MESH_CACHE_DIR, True), (SCDM_SCAN_CACHE_DIR, False)):
+        if not os.path.isdir(cdir):
+            continue
+        for fn in os.listdir(cdir):
+            fp = os.path.join(cdir, fn)
+            if not os.path.isfile(fp):
+                continue
+            sz = os.path.getsize(fp)
+            if is_mesh and fn.endswith(".bin"):
+                mesh_cnt += 1
+                mesh_bytes += sz
+            elif (not is_mesh) and fn.endswith(".json"):
+                scan_cnt += 1
+                scan_bytes += sz
+    return {
+        "ok": True,
+        "cache_dir": SCDM_CACHE_ROOT,
+        "mesh_count": mesh_cnt,
+        "mesh_mb": round(mesh_bytes / 1048576.0, 2),
+        "scan_count": scan_cnt,
+        "scan_mb": round(scan_bytes / 1048576.0, 2),
+        "total_mb": round((mesh_bytes + scan_bytes) / 1048576.0, 2),
+    }
 
 
 def _ensure_scdm_addin_built():
@@ -5726,18 +6184,39 @@ def _ensure_initial_backup(model):
 def _resolve_target_model(model="", target_pid=0):
     target = (model or "").strip()
     pid = int(target_pid or 0)
-    if not target:
-        insts = _scdm_running_instances()
+    insts = _scdm_running_instances()
+    if pid > 0:
         for ins in insts:
-            if ins.get("exists"):
-                if not pid or int(ins.get("pid") or 0) == pid:
-                    target = ins["path"]
-                    pid = int(ins.get("pid") or 0)
-                    break
+            if int(ins.get("pid") or 0) == pid:
+                if not target:
+                    target = ins.get("path") or ""
+                return target, pid
+    if target:
+        norm_t = os.path.normcase(os.path.abspath(target))
+        for ins in insts:
+            p = ins.get("path") or ""
+            if p and os.path.normcase(os.path.abspath(p)) == norm_t:
+                return target, int(ins.get("pid") or 0)
+        return target, pid
+    for ins in insts:
+        if ins.get("live_online") or ins.get("exists"):
+            return (ins.get("path") or ""), int(ins.get("pid") or 0)
     return target, pid
 
 
+_SCDM_PROC_LOCK = threading.Lock()
+
+
 def _run_scdm_process_script(job, model="", target_pid=0, timeout=300):
+    if not _SCDM_PROC_LOCK.acquire(blocking=False):
+        return {"ok": False, "busy": True, "error": "SpaceClaim 正在执行上一次扫描/修复任务，请稍候完成后再试"}
+    try:
+        return _run_scdm_process_script_inner(job, model=model, target_pid=target_pid, timeout=timeout)
+    finally:
+        _SCDM_PROC_LOCK.release()
+
+
+def _run_scdm_process_script_inner(job, model="", target_pid=0, timeout=300):
     target, pid = _resolve_target_model(model, target_pid)
     if not target or not os.path.isfile(target):
         return {"ok": False, "error": "模型文件不存在或未在 SpaceClaim 中保存"}
@@ -5876,6 +6355,76 @@ def scdm_process_fix(step_ids, model="", target_pid=0, timeout=300, model_type="
     return res
 
 
+def _run_scdm_groups_script(job, model="", target_pid=0, timeout=180, force=False):
+    """在当前在线的 SpaceClaim 窗口中执行面级 Groups（命名选择）脚本（支持文档签名缓存秒开）"""
+    if not _SCDM_GROUPS_LOCK.acquire(blocking=False):
+        return {"ok": False, "busy": True, "error": "SpaceClaim 正在执行上一次分组操作，请稍候完成后再试"}
+    try:
+        t0 = time.time()
+        op = (job or {}).get("op") or "load"
+        target, pid = _resolve_target_model(model, target_pid)
+        st = _find_live_scdm_for_model(model=target, target_pid=pid)
+        if not (st and st.get("online")):
+            st = scdm_live_status(target_pid=pid) if pid else scdm_live_status()
+        if not (st and st.get("online")):
+            return {"ok": False, "error": "未检测到在线的 SpaceClaim 实时插件，请先打开模型并连接 SpaceClaim"}
+        live_pid = int(st.get("pid") or pid or 0)
+        live_doc = (st.get("doc") or target or "").strip()
+        live_sig = str(st.get("live_sig") or "")
+        doc_key, doc_mtime, doc_size = _scdm_doc_fingerprint(live_doc, live_pid, live_sig=live_sig)
+
+        cache_key = None
+        if op == "load":
+            b_sel = tuple(sorted([int(x) for x in (job.get("body_indices") or [])]))
+            e_sel = tuple(sorted([int(x) for x in (job.get("expand_bodies") or [])]))
+            cache_key = (doc_key, doc_mtime, doc_size, int(job.get("max_faces") or 10000), b_sel, e_sel)
+            if (not force) and cache_key in _SCDM_GROUPS_CACHE:
+                hit = _SCDM_GROUPS_CACHE[cache_key]
+                if hit.get("res") and hit.get("bin_bytes"):
+                    try:
+                        with open(SCDM_GROUPS_BIN, "wb") as _bf:
+                            _bf.write(hit["bin_bytes"])
+                    except Exception:
+                        pass
+                    out = dict(hit["res"])
+                    out["cached"] = True
+                    out["seconds"] = 0.02
+                    out["elapsed_s"] = 0.02
+                    return out
+
+        _write_json(SCDM_GROUPS_JOB, dict(job or {}))
+        try:
+            if os.path.isfile(SCDM_GROUPS_RES):
+                os.remove(SCDM_GROUPS_RES)
+        except Exception:
+            pass
+        lr = scdm_live_cmd("run_script", {"script": SCDM_GROUPS_SCRIPT},
+                           timeout=min(float(timeout), 240.0), target_pid=live_pid)
+        if lr.get("ok"):
+            d = _read_json(SCDM_GROUPS_RES)
+            if d:
+                d["seconds"] = round(time.time() - t0, 2)
+                d["pid"] = live_pid
+                d["live"] = True
+                if op == "load" and d.get("ok") and cache_key is not None and os.path.isfile(SCDM_GROUPS_BIN):
+                    try:
+                        with open(SCDM_GROUPS_BIN, "rb") as _bf:
+                            raw_b = _bf.read()
+                        if len(_SCDM_GROUPS_CACHE) >= 4:
+                            _SCDM_GROUPS_CACHE.clear()
+                        _SCDM_GROUPS_CACHE[cache_key] = {"res": dict(d), "bin_bytes": raw_b, "ts": time.time()}
+                    except Exception:
+                        pass
+                elif op in ("create_group", "append_group", "remove_from_group", "rename_group", "delete_group") and d.get("ok"):
+                    _SCDM_GROUPS_CACHE.clear()
+                return d
+        d_err = _read_json(SCDM_GROUPS_RES) if os.path.isfile(SCDM_GROUPS_RES) else None
+        err_msg = (d_err and d_err.get("error")) or lr.get("error") or "SpaceClaim 分组命名脚本执行失败"
+        return {"ok": False, "error": err_msg, "live": True, "seconds": round(time.time() - t0, 2)}
+    finally:
+        _SCDM_GROUPS_LOCK.release()
+
+
 def scdm_process_restore(model="", target_pid=0):
     """一键还原初始模型：从唯一初始备份恢复，并在打开的 SpaceClaim 窗口中原地重开"""
     target, pid = _resolve_target_model(model, target_pid)
@@ -5904,36 +6453,54 @@ def scdm_process_restore(model="", target_pid=0):
         return {"ok": False, "error": "还原失败（文件可能正被占用）：%s" % str(e)}
 
 
-def scdm_preview_mesh(model="", target_pid=0, include_suppressed=True, quality="high", timeout=120, force=False):
-    """导出当前 SpaceClaim 模型的高精度三角化网格 + B-Rep 特征边（紧凑二进制流，全量共享缓存）"""
+def scdm_preview_mesh(model="", target_pid=0, include_suppressed=False, quality="high", timeout=240, force=False, check_only=False):
+    """导出当前 SpaceClaim 模型的高精度三角化网格 + B-Rep 特征边（跨重启持久化缓存 + 浏览器 IndexedDB 校验键）"""
     target, pid = _resolve_target_model(model, target_pid)
     q = (quality or "high").strip().lower()
     if q not in ("fast", "high", "ultra"):
         q = "high"
+    inc_sup = bool(include_suppressed)
 
     with _SCDM_MESH_LOCK:
         st = None
         live_doc = ""
+        live_pid = 0
         try:
-            st = scdm_live_status(max_age=180.0, target_pid=pid)
-            live_doc = (st.get("doc") or "").strip()
+            st = _find_live_scdm_for_model(model=target, target_pid=pid)
+            if st and st.get("online"):
+                live_doc = (st.get("doc") or "").strip()
+                live_pid = int(st.get("pid") or 0)
+                if not pid and live_pid:
+                    pid = live_pid
         except Exception:
             st = None
-        eff_doc = target or live_doc
-        doc_norm = os.path.normcase(os.path.abspath(eff_doc)) if eff_doc else ""
-        doc_mtime = 0.0
-        try:
-            if eff_doc and os.path.isfile(eff_doc):
-                doc_mtime = round(os.path.getmtime(eff_doc), 2)
-        except Exception:
-            pass
-        # 始终导出含抑制体全量网格（前端按 suppressed 标志实时显隐），避免切换显隐/页签重复导出
-        cache_key = (doc_norm, q, doc_mtime)
-        if not force and doc_norm and _SCDM_MESH_CACHE.get("key") == cache_key and _SCDM_MESH_CACHE.get("bytes"):
-            return {"ok": True, "bin_bytes": _SCDM_MESH_CACHE["bytes"], "live": True, "cached": True, "seconds": 0.01}
+        eff_doc = live_doc if (pid and live_pid == pid and live_doc) else (target or live_doc)
+        live_sig = str((st or {}).get("live_sig") or "") if (st and st.get("online")) else ""
+        cache_doc_key, doc_mtime, doc_size = _scdm_doc_fingerprint(eff_doc, pid, live_sig=live_sig)
+
+        if check_only:
+            blob_hit, digest = _scdm_mesh_cache_get(cache_doc_key, q, doc_mtime, doc_size, inc_sup) if cache_doc_key else (None, "")
+            return {
+                "ok": True,
+                "check_only": True,
+                "cache_key": digest,
+                "server_cached": bool(blob_hit),
+                "is_modified": bool((st or {}).get("is_modified", False)),
+                "live_sig": live_sig,
+                "doc": eff_doc,
+                "pid": pid,
+            }
+
+        if not force and cache_doc_key:
+            cached_blob, digest = _scdm_mesh_cache_get(cache_doc_key, q, doc_mtime, doc_size, inc_sup)
+            if cached_blob:
+                return {
+                    "ok": True, "bin_bytes": cached_blob, "live": True,
+                    "cached": True, "cache_key": digest, "seconds": 0.01
+                }
 
         _write_json(SCDM_MESH_JOB, {
-            "include_suppressed": True,
+            "include_suppressed": inc_sup,
             "quality": q,
         })
         for p in (SCDM_MESH_RES, SCDM_MESH_BIN):
@@ -5944,9 +6511,9 @@ def scdm_preview_mesh(model="", target_pid=0, include_suppressed=True, quality="
                 pass
         t0 = time.time()
 
-        # 1) 优先直连当前已打开的 SpaceClaim 实时插件（C# JIT 高速原生导出）
-        can_live = bool(st and st.get("online")) and (
-            (not target) or (
+        # 1) 优先直连目标 SpaceClaim 实时插件（严格按 target_pid 路由，支持未保存/内存态文档直接导出）
+        can_live = bool(st and st.get("online") and live_pid > 0) and (
+            (pid and live_pid == pid) or (not target) or (
                 live_doc and
                 os.path.normcase(os.path.abspath(live_doc)) == os.path.normcase(os.path.abspath(target))
             )
@@ -5954,22 +6521,34 @@ def scdm_preview_mesh(model="", target_pid=0, include_suppressed=True, quality="
         if can_live:
             try:
                 lr = scdm_live_cmd("run_script", {"script": SCDM_MESH_SCRIPT},
-                                   timeout=min(float(timeout), 150.0), target_pid=pid)
+                                   timeout=min(float(timeout), 300.0), target_pid=live_pid)
                 if lr.get("ok") and os.path.isfile(SCDM_MESH_BIN):
                     with open(SCDM_MESH_BIN, "rb") as f:
                         blob = f.read()
                     d_ok = _read_json(SCDM_MESH_RES) if os.path.isfile(SCDM_MESH_RES) else {}
-                    if (d_ok or {}).get("body_count", 1) > 0 and doc_norm:
-                        _SCDM_MESH_CACHE["key"] = cache_key
-                        _SCDM_MESH_CACHE["bytes"] = blob
-                        _SCDM_MESH_CACHE["ts"] = time.time()
+                    actual_doc = (d_ok or {}).get("doc") or eff_doc
+                    st_after = scdm_live_status(target_pid=live_pid)
+                    sig_after = str((st_after or {}).get("live_sig") or live_sig)
+                    dk2, mt2, sz2 = _scdm_doc_fingerprint(actual_doc, live_pid, live_sig=sig_after)
+                    digest = ""
+                    if (d_ok or {}).get("body_count", 1) > 0 and (dk2 or cache_doc_key):
+                        digest = _scdm_mesh_cache_put(dk2 or cache_doc_key, q, mt2, sz2, inc_sup, blob)
                     try:
-                        if len(blob) > 128:
-                            with open(os.path.join(IPC_DIR, "scdm_3d_latest.bin"), "wb") as _sf:
+                        latest_path = os.path.join(IPC_DIR, "scdm_3d_latest.bin")
+                        if len(blob) > 128 and (inc_sup or not os.path.isfile(latest_path)):
+                            with open(latest_path, "wb") as _sf:
                                 _sf.write(blob)
+                            _write_json(os.path.join(IPC_DIR, "scdm_3d_latest.meta.json"), {
+                                "pid": live_pid,
+                                "doc": actual_doc,
+                                "doc_mtime": mt2,
+                                "ts": time.time(),
+                                "bytes": len(blob),
+                            })
                     except Exception:
                         pass
-                    return {"ok": True, "bin_bytes": blob, "live": True,
+                    return {"ok": True, "bin_bytes": blob, "live": True, "cached": False,
+                            "cache_key": digest, "pid": live_pid, "doc": actual_doc,
                             "seconds": round(time.time() - t0, 2)}
                 d_err = _read_json(SCDM_MESH_RES) if os.path.isfile(SCDM_MESH_RES) else None
                 err_msg = (d_err and d_err.get("error")) or lr.get("error") or "SpaceClaim 高精度网格导出失败"
@@ -5998,12 +6577,11 @@ def scdm_preview_mesh(model="", target_pid=0, include_suppressed=True, quality="
                 if d.get("ok") and os.path.isfile(SCDM_MESH_BIN):
                     with open(SCDM_MESH_BIN, "rb") as f:
                         blob = f.read()
-                    if d.get("body_count", 1) > 0 and doc_norm:
-                        _SCDM_MESH_CACHE["key"] = cache_key
-                        _SCDM_MESH_CACHE["bytes"] = blob
-                        _SCDM_MESH_CACHE["ts"] = time.time()
-                    return {"ok": True, "bin_bytes": blob, "live": False,
-                            "seconds": round(time.time() - t0, 2)}
+                    digest = ""
+                    if d.get("body_count", 1) > 0 and cache_doc_key:
+                        digest = _scdm_mesh_cache_put(cache_doc_key, q, doc_mtime, doc_size, inc_sup, blob)
+                    return {"ok": True, "bin_bytes": blob, "live": False, "cached": False,
+                            "cache_key": digest, "seconds": round(time.time() - t0, 2)}
                 return {"ok": False, "error": d.get("error") or "后台导出网格失败"}
             if proc.poll() is not None:
                 return {"ok": False, "error": "后台 SpaceClaim 进程已退出但未产出网格文件"}
@@ -6054,9 +6632,430 @@ def _build_ai_tool_ctx() -> dict:
             "ok": last.get("ok"),
         }}
 
+    def _t_scdm_get_selection(args):
+        tpid = int((args or {}).get("target_pid") or 0)
+        st = scdm_live_status(target_pid=tpid)
+        if not tpid:
+            tpid = int(st.get("pid") or 0)
+        if not st.get("online"):
+            return {"ok": False, "offline": True, "error": "SpaceClaim 实时插件未在线"}
+        r = scdm_live_cmd("get_selection", {}, timeout=8.0, target_pid=tpid)
+        if isinstance(r, dict):
+            r["pid"] = tpid
+            r["doc"] = st.get("doc") or ""
+        return r
+
     def _t_scdm_feedback(_args):
         import scdm_feedback as _fb
         return _fb.list_feedback(APP_DIR)
+
+    # ---------- SpaceClaim 空间结构识别 / 定位 / 抑制删除 / 开孔 / 几何修改（面向 DeepSeek/MCP） ----------
+    def _scdm_load_scan_data(refresh=False, target_pid=0):
+        st = scdm_live_status(target_pid=int(target_pid or 0))
+        eff_pid = int(target_pid or st.get("pid") or 0)
+        data = None if refresh else (_read_json(SCDM_RESULT) or {})
+        if not data or data.get("ok") is False or not (data.get("parts") or []) or not (data.get("scan_summary") or {}).get("category_groups"):
+            data = scdm_scan(target_pid=eff_pid)
+            if not (data and data.get("ok")):
+                err_msg = (data or {}).get("error") or "无法获取 SpaceClaim 模型扫描数据，请确认 SpaceClaim 已打开模型"
+                return {
+                    "ok": False,
+                    "error": str(err_msg)[:600],
+                    "pid": eff_pid,
+                    "scdm_instances": st.get("instances") or [],
+                }
+        data.setdefault("_resolved_pid", eff_pid)
+        data.setdefault("_scdm_instances", st.get("instances") or [])
+        return data
+
+    def _scdm_axis_info(ob):
+        bmin = (ob or {}).get("min") or [0.0, 0.0, 0.0]
+        bmax = (ob or {}).get("max") or [1.0, 1.0, 1.0]
+        spans = [max(float(bmax[i]) - float(bmin[i]), 1.0) for i in range(3)]
+        order = sorted([0, 1, 2], key=lambda a: spans[a], reverse=True)
+        long_ax = order[0]
+        rem = [a for a in (0, 1, 2) if a != long_ax]
+        if 1 in rem and 2 in rem:
+            up_ax = 2 if (spans[2] > spans[1] * 1.05 and spans[2] >= 2000.0) else 1
+        else:
+            up_ax = rem[0] if spans[rem[0]] >= spans[rem[1]] else rem[1]
+        short_ax = [a for a in (0, 1, 2) if a != long_ax and a != up_ax][0]
+        names = ["X", "Y", "Z"]
+        return {
+            "up_axis": up_ax, "long_axis": long_ax, "short_axis": short_ax,
+            "up_name": names[up_ax], "long_name": names[long_ax], "short_name": names[short_ax],
+            "min": [round(float(x), 1) for x in bmin],
+            "max": [round(float(x), 1) for x in bmax],
+            "spans": [round(s, 1) for s in spans],
+        }
+
+    def _scdm_part_location_tag(p, ax):
+        cen = p.get("center")
+        bb = p.get("bbox")
+        if not cen or not bb:
+            return "未知方位"
+        bmin, bmax, spans = ax["min"], ax["max"], ax["spans"]
+        ua, la, sa = ax["up_axis"], ax["long_axis"], ax["short_axis"]
+        fu = (float(cen[ua]) - bmin[ua]) / max(spans[ua], 1.0)
+        fl = (float(cen[la]) - bmin[la]) / max(spans[la], 1.0)
+        fs = (float(cen[sa]) - bmin[sa]) / max(spans[sa], 1.0)
+        v_tag = "底部" if fu <= 0.22 else ("顶部" if fu >= 0.78 else ("中下部" if fu < 0.5 else "中上部"))
+        s_tag = "左侧壁" if fs <= 0.20 else ("右侧壁" if fs >= 0.80 else "中部")
+        l_tag = "前端" if fl <= 0.22 else ("后端" if fl >= 0.78 else "中段")
+        near_shell = (
+            (float(bb["min"][sa]) - bmin[sa]) <= 260.0 or (bmax[sa] - float(bb["max"][sa])) <= 260.0 or
+            (float(bb["min"][la]) - bmin[la]) <= 260.0 or (bmax[la] - float(bb["max"][la])) <= 260.0 or
+            (float(bb["min"][ua]) - bmin[ua]) <= 220.0 or (bmax[ua] - float(bb["max"][ua])) <= 220.0
+        )
+        io_tag = "外壳" if near_shell else "箱内"
+        return f"{v_tag}·{s_tag}·{l_tag}·{io_tag}"
+
+    def _scdm_filter_parts(parts, ax, category="", keyword="", zone="", body_names=None, include_suppressed=False):
+        cats = [c.strip().lower() for c in str(category or "").replace("，", ",").split(",") if c.strip()]
+        kw = str(keyword or "").strip().lower()
+        zn = str(zone or "").strip().lower()
+        bn_set = set([str(x).strip().lower() for x in (body_names or []) if x])
+        out = []
+        for p in parts:
+            if (not include_suppressed) and p.get("suppressed"):
+                continue
+            p_cat = str(p.get("category") or "")
+            p_name = str(p.get("name") or "")
+            p_path = str(p.get("path") or "")
+            loc = _scdm_part_location_tag(p, ax)
+            if bn_set and p_name.strip().lower() not in bn_set:
+                continue
+            if cats and not any(c in p_cat.lower() for c in cats):
+                continue
+            if kw and (kw not in p_name.lower() and kw not in p_path.lower() and kw not in p_cat.lower()):
+                continue
+            if zn:
+                # 兼容「左侧/右侧/顶部/底部/前端/后端/箱内/外壳/中部」模糊匹配
+                zn_norm = zn.replace("面", "").replace("墙", "").replace("区", "")
+                if zn_norm not in loc.lower():
+                    continue
+            out.append((p, loc))
+        return out
+
+    def _t_scdm_spatial_map(args):
+        refresh = bool(args.get("refresh", False))
+        tpid = int(args.get("target_pid") or 0)
+        data = _scdm_load_scan_data(refresh=refresh, target_pid=tpid)
+        if not data or data.get("ok") is False:
+            return data or {"ok": False, "error": "扫描失败"}
+        parts = data.get("parts") or []
+        sm = data.get("scan_summary") or {}
+        ob = sm.get("overall_bbox") or {}
+        ax = _scdm_axis_info(ob)
+
+        zone_counts = {}
+        cat_zones = {}
+        cat_samples = {}
+        for p in parts:
+            if p.get("suppressed"):
+                continue
+            loc = _scdm_part_location_tag(p, ax)
+            for tok in loc.split("·"):
+                zone_counts[tok] = zone_counts.get(tok, 0) + 1
+            c = str(p.get("category") or "其他")
+            cat_zones.setdefault(c, {})
+            for tok in loc.split("·")[:2]:
+                cat_zones[c][tok] = cat_zones[c].get(tok, 0) + 1
+            if len(cat_samples.setdefault(c, [])) < 5:
+                dm = [round(float(x), 0) for x in (p.get("dims") or [])]
+                cat_samples[c].append(f"{p.get('name')} ({dm[0]:.0f}x{dm[1]:.0f}x{dm[2]:.0f}mm, {loc})" if len(dm) == 3 else str(p.get("name")))
+
+        sug_groups = []
+        core_groups = []
+        for cg in (sm.get("category_groups") or []):
+            cname = str(cg.get("category") or "")
+            top_z = sorted((cat_zones.get(cname) or {}).items(), key=lambda kv: -kv[1])[:3]
+            entry = {
+                "category": cname,
+                "active_count": cg.get("active_count", 0),
+                "suppressed_count": cg.get("suppressed_count", 0),
+                "main_zones": [z for z, _ in top_z],
+                "samples": cat_samples.get(cname, []),
+            }
+            if "建议抑制" in cname:
+                sug_groups.append(entry)
+            else:
+                core_groups.append(entry)
+
+        return {
+            "ok": True,
+            "pid": data.get("_resolved_pid") or tpid or 0,
+            "scdm_instances": data.get("_scdm_instances") or [],
+            "model": data.get("model") or data.get("doc") or "",
+            "body_count": len(parts),
+            "active_count": sm.get("active_count", 0),
+            "suppressed_count": sm.get("suppressed_count", 0),
+            "coordinate_system": {
+                "convention": f"{ax['up_name']}-up（长轴={ax['long_name']}, 宽轴={ax['short_name']}, 高度轴={ax['up_name']}）",
+                "dims_mm": {
+                    "length": ax["spans"][ax["long_axis"]],
+                    "width": ax["spans"][ax["short_axis"]],
+                    "height": ax["spans"][ax["up_axis"]],
+                },
+                "bbox_min_mm": ax["min"],
+                "bbox_max_mm": ax["max"],
+            },
+            "zone_active_counts": zone_counts,
+            "suggested_suppress_groups": sug_groups,
+            "core_structure_groups": core_groups,
+            "usage_tip": "先用 scdm_find_parts 按 category/keyword/zone 查准目标零件与 bbox，再用 scdm_highlight_parts 高亮确认，随后可用 scdm_suppress_parts 抑制删除或 scdm_edit_body 执行物理删除/开孔/平移。",
+        }
+
+    def _t_scdm_find_parts(args):
+        data = _scdm_load_scan_data(refresh=False, target_pid=int(args.get("target_pid") or 0))
+        if not data or data.get("ok") is False:
+            return data or {"ok": False, "error": "无扫描数据"}
+        parts = data.get("parts") or []
+        sm = data.get("scan_summary") or {}
+        ax = _scdm_axis_info(sm.get("overall_bbox") or {})
+        hits = _scdm_filter_parts(
+            parts, ax,
+            category=args.get("category") or "",
+            keyword=args.get("keyword") or "",
+            zone=args.get("zone") or "",
+            body_names=args.get("body_names") or None,
+            include_suppressed=bool(args.get("include_suppressed", False)),
+        )
+        lim = max(1, min(int(args.get("limit") or 40), 120))
+        items = []
+        for p, loc in hits[:lim]:
+            bb = p.get("bbox") or {}
+            b6 = (list(bb.get("min") or []) + list(bb.get("max") or [])) if bb else None
+            items.append({
+                "name": p.get("name"),
+                "path": p.get("path") or "",
+                "category": p.get("category") or "",
+                "location": loc,
+                "dims_mm": [round(float(x), 1) for x in (p.get("dims") or [])],
+                "center_mm": [round(float(x), 1) for x in (p.get("center") or [])],
+                "volume_cm3": round(float(p.get("volume_mm3") or 0.0) / 1000.0, 1),
+                "suppressed": bool(p.get("suppressed")),
+                "bbox": [round(float(x), 2) for x in b6] if b6 and len(b6) == 6 else None,
+            })
+        return {
+            "ok": True,
+            "total_matched": len(hits),
+            "returned": len(items),
+            "parts": items,
+        }
+
+    def _t_scdm_highlight_parts(args):
+        tpid = int(args.get("target_pid") or 0)
+        if not tpid:
+            tpid = int(scdm_live_status().get("pid") or 0)
+        if args.get("clear"):
+            return scdm_live_highlight(mode="clear", target_pid=tpid)
+        bboxes = list(args.get("bboxes") or [])
+        if not bboxes:
+            data = _scdm_load_scan_data(refresh=False, target_pid=tpid)
+            if not data or data.get("ok") is False:
+                return data or {"ok": False, "error": "无扫描数据"}
+            parts = data.get("parts") or []
+            ax = _scdm_axis_info((data.get("scan_summary") or {}).get("overall_bbox") or {})
+            hits = _scdm_filter_parts(
+                parts, ax,
+                category=args.get("category") or "",
+                keyword=args.get("keyword") or "",
+                zone=args.get("zone") or "",
+                body_names=args.get("body_names") or None,
+                include_suppressed=True,
+            )
+            for p, _ in hits:
+                bb = p.get("bbox") or {}
+                if bb.get("min") and bb.get("max"):
+                    bboxes.append(list(bb["min"]) + list(bb["max"]))
+        if not bboxes:
+            return {"ok": False, "error": "未匹配到要高亮的零件，请检查 category / keyword / zone / body_names"}
+        r = scdm_live_highlight(bboxes=bboxes, target_pid=tpid)
+        # 若正在运行的 SpaceClaim 仍加载旧版 DLL 导致大量体被 Master.IsSuppressed 跳过，自动切换实时脚本全量高亮
+        if r and r.get("ok") and int(r.get("matched") or 0) < len(bboxes):
+            _tmp_dir = os.path.dirname(SCDM_RESULT)
+            qedit_job = os.path.join(_tmp_dir, "meshkit_scdm_qedit_job.json")
+            qedit_res = os.path.join(_tmp_dir, "meshkit_scdm_qedit_res.json")
+            qedit_script = os.path.join(APP_DIR, "scdm_quick_edit.py")
+            _write_json(qedit_job, {
+                "action": "highlight",
+                "bboxes": bboxes,
+                "body_names": list(args.get("body_names") or []),
+                "tol_mm": 3.5,
+                "include_suppressed": False,
+            })
+            try:
+                if os.path.isfile(qedit_res):
+                    os.remove(qedit_res)
+            except Exception:
+                pass
+            scdm_live_cmd("run_script", {"script": qedit_script}, timeout=60.0, target_pid=tpid)
+            r2 = _read_json(qedit_res)
+            if r2 and r2.get("ok") and int(r2.get("matched") or 0) > int(r.get("matched") or 0):
+                r2["requested_count"] = len(bboxes)
+                r2["pid"] = tpid
+                return r2
+        r["requested_count"] = len(bboxes)
+        r["pid"] = tpid
+        return r
+
+    def _t_scdm_suppress_parts(args):
+        tpid = int(args.get("target_pid") or 0)
+        suppress_val = bool(args.get("suppress", True))
+        dry_run = bool(args.get("dry_run", False))
+        allow_core = bool(args.get("allow_core_delete", False))
+        bboxes = list(args.get("bboxes") or [])
+        matched_info = []
+
+        if not bboxes:
+            data = _scdm_load_scan_data(refresh=False, target_pid=tpid)
+            if not data or data.get("ok") is False:
+                return data or {"ok": False, "error": "无扫描数据"}
+            parts = data.get("parts") or []
+            ax = _scdm_axis_info((data.get("scan_summary") or {}).get("overall_bbox") or {})
+            hits = _scdm_filter_parts(
+                parts, ax,
+                category=args.get("category") or "",
+                keyword=args.get("keyword") or "",
+                zone=args.get("zone") or "",
+                body_names=args.get("body_names") or None,
+                include_suppressed=(not suppress_val),
+            )
+            if suppress_val and (not allow_core):
+                corners = [p for p, _ in hits if "集装箱角件" in str(p.get("category") or "")]
+                if corners:
+                    return {
+                        "ok": False,
+                        "blocked_core_count": len(corners),
+                        "error": f"安全拦截：本次命中 {len(corners)} 个集装箱角件（核心吊装/固定边界，默认禁止抑制）。如需确实抑制角件请显式传 allow_core_delete=true，否则请排除角件类别。",
+                    }
+            for p, loc in hits:
+                bb = p.get("bbox") or {}
+                if bb.get("min") and bb.get("max"):
+                    bboxes.append(list(bb["min"]) + list(bb["max"]))
+                    if len(matched_info) < 25:
+                        matched_info.append({"name": p.get("name"), "category": p.get("category"), "location": loc})
+
+        if not bboxes:
+            return {"ok": False, "error": "未匹配到符合条件的零件"}
+        if dry_run:
+            return {"ok": True, "dry_run": True, "matched_count": len(bboxes), "samples": matched_info}
+
+        r = scdm_live_suppress(bboxes=bboxes, suppress=suppress_val, hide=True, target_pid=tpid)
+        if r and r.get("ok"):
+            _invalidate_scdm_mesh_cache()
+        r["requested_count"] = len(bboxes)
+        return r
+
+    def _t_scdm_diagnose_geometry(args):
+        return scdm_process_diagnose(
+            model=str(args.get("model") or "").strip(),
+            target_pid=int(args.get("target_pid") or 0),
+            model_type=str(args.get("model_type") or "auto").strip().lower(),
+        )
+
+    def _t_scdm_modify_geometry(args):
+        act = str(args.get("action") or "").strip().lower()
+        model = str(args.get("model") or "").strip()
+        tpid = int(args.get("target_pid") or 0)
+        mt = str(args.get("model_type") or "auto").strip().lower()
+        if act == "fix_steps":
+            sids = args.get("step_ids") or []
+            r = scdm_process_fix(step_ids=sids, model=model, target_pid=tpid, model_type=mt)
+        elif act == "cut_openings":
+            r = scdm_cut_openings(model=model)
+        elif act == "merge_walls":
+            r = scdm_merge_walls(model=model)
+        elif act == "merge_tanks":
+            r = scdm_merge_tanks(model=model)
+        elif act == "trim_column_tops":
+            r = scdm_trim_column_tops(model=model)
+        elif act == "align_corner_columns":
+            r = scdm_align_corner_columns(model=model)
+        elif act == "fix_top_plates":
+            r = scdm_fix_top_plates(model=model)
+        elif act == "restore_backup":
+            r = scdm_process_restore(model=model, target_pid=tpid)
+        else:
+            return {"ok": False, "error": f"未知几何修改动作 action={act}"}
+        if r and r.get("ok"):
+            _invalidate_scdm_mesh_cache()
+        return r
+
+    def _t_scdm_edit_body(args):
+        act = str(args.get("action") or "").strip().lower()
+        if act not in ("delete", "cut_box", "cut_cylinder", "move", "undo", "redo"):
+            return {"ok": False, "error": f"action 必须为 delete / cut_box / cut_cylinder / move / undo / redo，当前为: {act}"}
+        tpid = int(args.get("target_pid") or 0)
+        allow_core = bool(args.get("allow_core_delete", False))
+        bboxes = list(args.get("bboxes") or [])
+        body_names = list(args.get("body_names") or [])
+
+        # 若传了 category/keyword/zone，先从空间映射里解析成精确 bboxes（undo/redo 不需要目标体）
+        if act not in ("undo", "redo") and (not bboxes) and (args.get("category") or args.get("keyword") or args.get("zone") or body_names):
+            data = _scdm_load_scan_data(refresh=False, target_pid=tpid)
+            if data and data.get("parts"):
+                ax = _scdm_axis_info((data.get("scan_summary") or {}).get("overall_bbox") or {})
+                hits = _scdm_filter_parts(
+                    data.get("parts") or [], ax,
+                    category=args.get("category") or "",
+                    keyword=args.get("keyword") or "",
+                    zone=args.get("zone") or "",
+                    body_names=body_names or None,
+                    include_suppressed=False,
+                )
+                if act == "delete" and (not allow_core):
+                    corners = [p for p, _ in hits if "集装箱角件" in str(p.get("category") or "")]
+                    if corners:
+                        return {
+                            "ok": False,
+                            "blocked_core_count": len(corners),
+                            "error": f"安全拦截：本次物理删除命中 {len(corners)} 个集装箱角件，默认禁止删除。如确需删除请显式传 allow_core_delete=true。",
+                        }
+                for p, _ in hits:
+                    bb = p.get("bbox") or {}
+                    if bb.get("min") and bb.get("max"):
+                        bboxes.append(list(bb["min"]) + list(bb["max"]))
+
+        st = scdm_live_status(target_pid=tpid)
+        if not st.get("online"):
+            return {"ok": False, "offline": True, "error": "SpaceClaim 实时插件未在线，请确认 SpaceClaim 已打开且 MeshKitScdmBridge 插件处于激活状态"}
+
+        _tmp_dir = os.path.dirname(SCDM_RESULT)
+        qedit_job = os.path.join(_tmp_dir, "meshkit_scdm_qedit_job.json")
+        qedit_res = os.path.join(_tmp_dir, "meshkit_scdm_qedit_res.json")
+        qedit_script = os.path.join(APP_DIR, "scdm_quick_edit.py")
+        payload = {
+            "action": act,
+            "bboxes": bboxes,
+            "body_names": body_names,
+            "tol_mm": float(args.get("tol_mm") or 3.0),
+            "center_mm": args.get("center_mm"),
+            "size_mm": args.get("size_mm"),
+            "box_min_mm": args.get("box_min_mm"),
+            "box_max_mm": args.get("box_max_mm"),
+            "axis": args.get("axis"),
+            "diameter_mm": args.get("diameter_mm"),
+            "depth_mm": args.get("depth_mm"),
+            "delta_mm": args.get("delta_mm"),
+            "steps": int(args.get("steps") or 1),
+            "force": bool(args.get("force", False)),
+            "max_delete": int(args.get("max_delete") or 50),
+        }
+        _write_json(qedit_job, payload)
+        try:
+            if os.path.isfile(qedit_res):
+                os.remove(qedit_res)
+        except Exception:
+            pass
+        lr = scdm_live_cmd("run_script", {"script": qedit_script}, timeout=120.0, target_pid=tpid or int(st.get("pid") or 0))
+        res = _read_json(qedit_res)
+        if res:
+            if res.get("ok"):
+                _invalidate_scdm_mesh_cache()
+            return res
+        return {"ok": False, "error": (lr or {}).get("error") or "SpaceClaim 几何修改脚本未返回结果"}
 
     def _t_mech_list_bodies(_args):
         if not bridge_alive():
@@ -6468,8 +7467,17 @@ def _build_ai_tool_ctx() -> dict:
                     if not (r and r.get("ok") and r.get("bin_bytes")):
                         err = (r or {}).get("error") or "SpaceClaim 3D 提取失败"
                     else:
+                        actual_doc = str(r.get("doc") or "").strip()
+                        doc_mtime = 0.0
+                        try:
+                            if actual_doc and os.path.isfile(actual_doc):
+                                doc_mtime = round(os.path.getmtime(actual_doc), 2)
+                        except Exception:
+                            pass
                         meta = {
-                            "pid": int(target_pid or 0),
+                            "pid": int(r.get("pid") or target_pid or 0),
+                            "doc": actual_doc,
+                            "doc_mtime": doc_mtime,
                             "ts": time.time(),
                             "bytes": len(r["bin_bytes"]),
                         }
@@ -6813,8 +7821,22 @@ def _build_ai_tool_ctx() -> dict:
                     return {"ok": False, "source": "mech", "error": "Mechanical 当前未运行且无缓存模型；请打开 Mechanical 或切换至 SpaceClaim", "status": st}
             else:
                 meta = _read_json(os.path.join(IPC_DIR, "scdm_3d_latest.meta.json")) or {}
-                pid_changed = bool(target_pid and meta.get("pid") and int(meta.get("pid")) != int(target_pid))
-                if st["spaceclaim_connected"] and (force or not has_disk or pid_changed):
+                picked_inst = next((x for x in st["scdm_instances"] if int(x["pid"]) == int(target_pid)), None)
+                live_doc = str((picked_inst or {}).get("doc") or "").strip()
+                live_mtime = 0.0
+                try:
+                    if live_doc and os.path.isfile(live_doc):
+                        live_mtime = round(os.path.getmtime(live_doc), 2)
+                except Exception:
+                    pass
+                pid_changed = bool(target_pid and int(meta.get("pid") or 0) != int(target_pid))
+                meta_doc = str(meta.get("doc") or "").strip()
+                doc_changed = bool(live_doc and (
+                    (not meta_doc) or
+                    os.path.normcase(os.path.abspath(meta_doc)) != os.path.normcase(os.path.abspath(live_doc))
+                ))
+                mtime_changed = bool(live_mtime > 0 and abs(float(meta.get("doc_mtime") or 0.0) - live_mtime) > 0.5)
+                if st["spaceclaim_connected"] and (force or not has_disk or pid_changed or doc_changed or mtime_changed):
                     need_export = True
                 elif not has_disk:
                     return {"ok": False, "source": "scdm", "error": "SpaceClaim 当前未连接且无缓存模型", "status": st}
@@ -6881,8 +7903,16 @@ def _build_ai_tool_ctx() -> dict:
         "meshkit_set_mode": _t_set_mode,
         "mech_diagnose_connection": _t_mech_diagnose,
         "scdm_get_status": _t_scdm_status,
+        "scdm_get_selection": _t_scdm_get_selection,
         "scdm_get_feedback": _t_scdm_feedback,
         "scdm_get_memory": _t_scdm_memory,
+        "scdm_spatial_map": _t_scdm_spatial_map,
+        "scdm_find_parts": _t_scdm_find_parts,
+        "scdm_highlight_parts": _t_scdm_highlight_parts,
+        "scdm_suppress_parts": _t_scdm_suppress_parts,
+        "scdm_diagnose_geometry": _t_scdm_diagnose_geometry,
+        "scdm_modify_geometry": _t_scdm_modify_geometry,
+        "scdm_edit_body": _t_scdm_edit_body,
         "mech_list_bodies": _t_mech_list_bodies,
         "mech_auto_scan_groups": _t_mech_auto_scan,
         "mech_apply_rename_group": _t_mech_apply_rename_group,
@@ -6928,12 +7958,30 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # ---------- 工具 ----------
-    def _send(self, code, body: bytes, ctype="application/json; charset=utf-8"):
+    def _send(self, code, body: bytes, ctype="application/json; charset=utf-8", extra_headers=None):
+        use_gzip = False
+        if (
+            len(body) > 32768
+            and ctype == "application/octet-stream"
+            and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+        ):
+            try:
+                body = gzip.compress(body, compresslevel=1)
+                use_gzip = True
+            except Exception:
+                use_gzip = False
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        if extra_headers:
+            for hk, hv in extra_headers.items():
+                self.send_header(str(hk), str(hv))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Expose-Headers", "X-MeshKit-Cache, X-MeshKit-Cache-Key")
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id")
@@ -6953,7 +8001,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _json(self, obj, code=200):
-        self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"))
+        def _clean(v):
+            if isinstance(v, float):
+                if math.isnan(v) or math.isinf(v):
+                    return None
+                return 0.0 if v == 0.0 else v
+            if isinstance(v, dict):
+                return {k: _clean(val) for k, val in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [_clean(val) for val in v]
+            return v
+        self._send(code, json.dumps(_clean(obj), ensure_ascii=False, default=str).encode("utf-8"))
 
     def _body(self) -> dict:
         try:
@@ -7698,7 +8756,7 @@ class Handler(BaseHTTPRequestHandler):
                                    "text": text[-8000:]})
 
             if path == "/api/progress":
-                prog = _read_json(PROGRESS_PATH) or {}
+                prog = _repair_ipy_mojibake(_read_json(PROGRESS_PATH) or {})
                 prog["cancelled"] = os.path.isfile(CANCEL_PATH)
                 prog["ok"] = True
                 return self._json(prog)
@@ -7756,6 +8814,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(d)
                 return self._json({"ok": False, "empty": True})
 
+            if path == "/api/scdm/groups/mesh":
+                if os.path.isfile(SCDM_GROUPS_BIN):
+                    try:
+                        with open(SCDM_GROUPS_BIN, "rb") as _f:
+                            raw = _f.read()
+                        return self._send(200, raw, "application/octet-stream")
+                    except Exception as _e:
+                        return self._json({"ok": False, "error": "读取面级网格失败: %s" % str(_e)})
+                return self._json({"ok": False, "empty": True, "error": "尚未加载面级 3D 网格"})
+
             if path == "/api/scdm/memory":
                 import scdm_memory as _sm
                 mem = _sm.load_memory(APP_DIR)
@@ -7808,7 +8876,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(_fb.list_feedback(APP_DIR))
 
             if path == "/api/scdm/live/selection":
-                r = scdm_live_cmd("get_selection", {}, timeout=6.0)
+                _tpid = int((qs.get("target_pid") or [0])[0] or 0)
+                if not _tpid:
+                    _tpid = int(scdm_live_status().get("pid") or 0)
+                r = scdm_live_cmd("get_selection", {}, timeout=6.0, target_pid=_tpid)
+                if isinstance(r, dict):
+                    r["pid"] = _tpid
                 return self._json(r)
 
             if path == "/api/scdm/models":
@@ -9263,19 +10336,80 @@ tr:hover td{background:#141a22}
                 r = scdm_preview_mesh(
                     model=(body.get("model") or "").strip(),
                     target_pid=int(body.get("target_pid") or 0),
-                    include_suppressed=bool(body.get("include_suppressed", True)),
+                    include_suppressed=bool(body.get("include_suppressed", False)),
                     quality=(body.get("quality") or "high").strip().lower(),
-                    timeout=float(body.get("timeout") or 90),
-                    force=bool(body.get("force", False)))
+                    timeout=float(body.get("timeout") or 240),
+                    force=bool(body.get("force", False)),
+                    check_only=bool(body.get("check_only", False)))
+                if body.get("check_only"):
+                    return self._json(r)
                 if r.get("ok") and r.get("bin_bytes") is not None:
-                    return self._send(200, r["bin_bytes"], "application/octet-stream")
+                    return self._send(200, r["bin_bytes"], "application/octet-stream", extra_headers={
+                        "X-MeshKit-Cache": "hit" if r.get("cached") else "miss",
+                        "X-MeshKit-Cache-Key": r.get("cache_key") or "",
+                    })
                 return self._json({"ok": False, "error": r.get("error") or "导出网格失败"})
+
+            if path == "/api/scdm/cache/status":
+                return self._json(_scdm_cache_stats())
+
+            if path == "/api/scdm/cache/clear":
+                body = self._body()
+                doc_p = (body.get("model") or "").strip() or None
+                _invalidate_scdm_mesh_cache(doc_p)
+                st_c = _scdm_cache_stats()
+                st_c["cleared"] = True
+                return self._json(st_c)
 
             if path == "/api/scdm/process/restore":
                 body = self._body()
                 r = scdm_process_restore(
                     model=(body.get("model") or "").strip(),
                     target_pid=int(body.get("target_pid") or 0))
+                return self._json(r)
+
+            if path == "/api/scdm/groups/load":
+                body = self._body()
+                job = {
+                    "op": "load",
+                    "max_faces": int(body.get("max_faces") or 10000),
+                }
+                if isinstance(body.get("body_indices"), list) and len(body.get("body_indices")) > 0:
+                    job["body_indices"] = [int(x) for x in body.get("body_indices")]
+                if isinstance(body.get("expand_bodies"), list) and len(body.get("expand_bodies")) > 0:
+                    job["expand_bodies"] = [int(x) for x in body.get("expand_bodies")]
+                r = _run_scdm_groups_script(
+                    job,
+                    model=(body.get("model") or "").strip(),
+                    target_pid=int(body.get("target_pid") or 0),
+                    timeout=float(body.get("timeout") or 180),
+                    force=bool(body.get("force", False)))
+                return self._json(r)
+
+            if path == "/api/scdm/groups/action":
+                body = self._body()
+                op = (body.get("op") or "").strip().lower()
+                allowed_ops = (
+                    "get_selection", "highlight_faces", "create_group",
+                    "append_group", "remove_from_group", "rename_group", "delete_group",
+                )
+                if op not in allowed_ops:
+                    return self._json({"ok": False, "error": "不支持的分组操作: %s" % op})
+                job = {
+                    "op": op,
+                    "name": (body.get("name") or "").strip(),
+                    "old_name": (body.get("old_name") or "").strip(),
+                    "new_name": (body.get("new_name") or "").strip(),
+                    "group_name": (body.get("group_name") or "").strip(),
+                    "face_keys": body.get("face_keys") or [],
+                    "replace": bool(body.get("replace", True)),
+                    "use_scdm_selection": bool(body.get("use_scdm_selection", False)),
+                }
+                r = _run_scdm_groups_script(
+                    job,
+                    model=(body.get("model") or "").strip(),
+                    target_pid=int(body.get("target_pid") or 0),
+                    timeout=float(body.get("timeout") or 120))
                 return self._json(r)
 
             if path == "/api/scdm/memory/rule":
@@ -9596,7 +10730,9 @@ tr:hover td{background:#141a22}
             if path == "/api/scdm/scan":
                 body = self._body()
                 r = scdm_scan(model=(body.get("model") or "").strip(),
-                              timeout=float(body.get("timeout") or 300))
+                              target_pid=int(body.get("target_pid") or 0),
+                              timeout=float(body.get("timeout") or 300),
+                              force=bool(body.get("force", False)))
                 return self._json(r)
 
             if path == "/api/scdm/batch":
@@ -9606,7 +10742,8 @@ tr:hover td{background:#141a22}
                                tol_mm=body.get("tol_mm") or 1.0,
                                max_gap_mm=body.get("max_gap_mm") or 3.0,
                                whitelist=body.get("whitelist") or [],
-                               timeout=float(body.get("timeout") or 900))
+                               timeout=float(body.get("timeout") or 900),
+                               target_pid=int(body.get("target_pid") or 0))
                 return self._json(r)
 
             if path == "/api/scdm/connect":

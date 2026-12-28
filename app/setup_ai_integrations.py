@@ -22,32 +22,40 @@ MCP_URL_DEFAULT = "http://127.0.0.1:8765/mcp"
 
 OPERATOR_SKILL_MD = """---
 name: meshkit-ai-operator
-description: Direct operator manual for MeshKit AI (http://127.0.0.1:8765) covering all 38 APIs across SpaceClaim, Materials/Rename/Group, Contacts, Mesh, Solve/Auto-Fix, Fluent, Report, and Mechanical connection troubleshooting.
+description: DeepSeek-optimized direct operator manual for MeshKit AI (http://127.0.0.1:8765) covering all 40 APIs across 3D Viewer, SpaceClaim, Materials/Rename/Group, Contacts, Mesh, Solve/Auto-Fix, Fluent, Report, and Mechanical connection troubleshooting.
 ---
 
-# MeshKit AI 全流程操作速查手册（AI 接入即用）
+# MeshKit AI 全流程操作速查手册（DeepSeek 精准调优版）
 
-当你收到用户关于 ANSYS SpaceClaim、Mechanical、Fluent、接触、网格、求解报错、截云图或生成 Word 报告的指令时，直接调用 MeshKit AI 工具即可，无需猜测接口或让用户手写脚本。
+当你收到用户关于 ANSYS SpaceClaim、Mechanical、Fluent、接触、网格、求解报错、截云图或生成 Word 报告的指令时，直接调用精确工具名执行，严禁让用户手动执行 `curl` 或手写脚本，严禁编造任何未从工具返回的数据。
 
 ## 1. 调用方式（任选其一）
-- **MCP / DeepSeek Harness 原生工具**：直接按精确工具名调用（共 38 个已预注册工具），或先调用 `meshkit_playbook` 获取最新完整清单。
-- **DeepSeek Harness 通用执行器**：调用 `meshkit_exec(tool="<工具名>", args={...})`。
-- **HTTP REST 直调**：`POST http://127.0.0.1:8765/api/v1/tools/<工具名>`（JSON Body 为参数字典）；读取完整速查手册：`GET http://127.0.0.1:8765/api/ai/playbook`。
+- **MCP / DeepSeek Harness 原生工具**：直接按精确工具名调用（共 40 个已预注册工具），不确定时先调用 `meshkit_playbook`。
+- **DeepSeek Harness 通用执行器**：调用 `meshkit_exec(tool="<精确工具名>", args={...})`（内置别名自动纠偏与参数容错）。
+- **HTTP REST 直调**：`POST http://127.0.0.1:8765/api/v1/tools/<工具名>`（JSON Body 为参数字典）。
 
-## 2. 按步骤路由（38 个全站工具）
-- **0. 状态与连接排查**：`meshkit_playbook`、`meshkit_status`、`mech_diagnose_connection`、`meshkit_set_mode`、`meshkit_ai_inbox`、`meshkit_ai_reply`
-- **1. SpaceClaim 几何体检**：`scdm_get_status`、`scdm_get_feedback`、`scdm_save_step`、`scdm_toggle_suppress`
-- **2. 材料库与重命名分组**：`mech_list_bodies`、`mech_list_materials`、`mech_add_material`、`mech_set_material`、`mech_auto_scan_groups`、`mech_apply_rename_group`、`mech_move_body_group`、`mech_refresh_geometry`、`mech_focus_entity`
-- **3. 接触关系分析与补建**：`mech_analyze_contacts`、`mech_modify_contacts`、`mech_create_contact`
-- **4. 网格化与质量检查**：`mech_get_mesh_status`、`mech_analyze_mesh_errors`、`mech_apply_mesh_config`、`mech_generate_mesh`、`mech_tank_fluid_quality`
-- **5. 求解监控、排错与自动修复**：`solve_list_instances`、`solve_get_status`、`solve_diagnose_errors`、`solve_apply_fixes`
-- **6. Fluent 流体配置与运行**：`fluent_get_config`、`fluent_apply_step`、`fluent_run_all`
-- **7. 截图分析与 Word 报告**：`report_list_schemes`、`report_capture_screenshot`、`report_export_images`、`report_generate_word`
+## 2. 按步骤路由（全部 47 个精确工具名）
+- **0. 状态、3D 视口与连接排查**：`meshkit_playbook`、`meshkit_status`、`mech_diagnose_connection`、`meshkit_set_mode`、`meshkit_open_3d_viewer`、`meshkit_3d_set_aside`、`meshkit_ai_inbox`、`meshkit_ai_reply`
+- **1. SpaceClaim 认结构 / 查方位 / 高亮 / 删除 / 开孔 / 改模**：`scdm_spatial_map`、`scdm_find_parts`、`scdm_highlight_parts`、`scdm_suppress_parts`、`scdm_diagnose_geometry`、`scdm_modify_geometry`、`scdm_edit_body`、`scdm_get_status`、`scdm_get_memory`、`scdm_get_feedback`
+- **2. 材料库与重命名分组**：`mech_list_bodies`、`mech_auto_scan_groups`、`mech_apply_rename_group`、`mech_move_body_group`、`mech_list_materials`、`mech_set_body_materials`
+- **3. 接触关系分析与补建**：`mech_analyze_contacts`、`mech_modify_contacts`、`mech_focus_entity`
+- **4. 网格化与质量检查**：`mech_refresh_geometry`、`mech_get_mesh_status`、`mech_apply_mesh_settings`、`mech_generate_mesh`、`mech_analyze_mesh_errors`、`mech_tank_fluid_quality`
+- **5. 求解监控、排错与自动修复**：`solve_list_instances`、`solve_monitor`、`solve_locate_errors`、`solve_focus_location`、`solve_apply_fixes`
+- **6. Fluent 流体配置与指标**：`fluent_get_config`、`fluent_apply_step`、`fluent_get_metrics`
+- **7. 截图分析与 Word 报告**：`report_list_schemes`、`report_collect_case_summary`、`report_extract_pure_steel_shell`、`report_export_images`、`report_extract_red_zones`、`report_generate_word`
 
-## 3. 执行铁律
-1. **Mechanical 识别不到时**：先调用 `mech_diagnose_connection`，读取检测到的 ANSYS 版本、ACT 插件状态、`%TEMP%\\meshkit_mech_addin.log` 和单行手动连接命令。
-2. **多 Mechanical 窗口安全**：调用 `solve_list_instances` 查看正在求解的窗口（`is_solving=true`），写操作优先传明确的 `pid` 且绝不打断正在求解的窗口。
-3. **先查后改**：删除接触、改材料、修复求解器前，如不确定对象 ID，先调用对应 `list` / `analyze` / `diagnose` 只读工具拿到精确 ID 再执行。
+## 3. 高频调用样例（可直接套用）
+- 批量改材料：`mech_set_body_materials({"material":"Q355","bodies":["底纵梁_1","底纵梁_2"]})`
+- 删除重复接触：`mech_modify_contacts({"action":"delete","oids":[1024,1025]})`
+- 求解排错与修复：`solve_locate_errors({"pid":12345})` → `solve_apply_fixes({"pid":12345,"fixes":[{"type":"weak_springs","value":"On"}]})`
+- 动态许用应力出报告：`report_extract_red_zones({"material_name":"Q355","yield_mpa":355,"safety_factor":1.25})` → `report_generate_word({"solver_type":"mechanical","material_name":"Q355","yield_mpa":355,"safety_factor":1.25})`
+
+## 4. 工程与安全铁律
+1. **Mechanical 识别不到时**：先调用 `mech_diagnose_connection`，读取检测到的 ANSYS 版本、ACT 插件状态与应急连接命令。
+2. **多 Mechanical 窗口安全**：先调 `solve_list_instances`，绝不向 `is_solving=true` 的正在求解窗口下发写操作（仅允许 `solve_monitor`）。
+3. **动态许用应力**：`allowable_mpa = yield_mpa / safety_factor`（如 Q235/1.25=188，Q355/1.25=284），严禁写死 188。
+4. **集装箱简化原则**：角件无论在哪必须单独成组保留；优先抑制电气/管路/风机门锁/紧固件/胶垫/次级小支架。
+5. **先查后改 + 报错自纠**：删除接触/改材料/修复求解前先查真实 ID；工具返回 `expected_schema` 时按 schema 修正参数重试。
 """
 
 
@@ -135,7 +143,7 @@ def setup_deepseek_harness(app_dir):
     if not os.path.isfile(os.path.join(src_dir, "index.mjs")):
         return {"status": "error", "reason": f"缺少插件源文件: {src_dir}"}
 
-    # 1. 部署到 local-plugins/ 与 node_modules/（支持离线本地依赖且 pnpm 后续装其他插件不报错）
+    # 1. 部署到 local-plugins/ 与 node_modules/（含 skill/SKILL.md，支持离线本地依赖且 pnpm 后续装其他插件不报错）
     local_dir = os.path.join(prof_dir, "local-plugins", "dsh-plugin-meshkit-relay")
     nm_dir = os.path.join(prof_dir, "node_modules", "dsh-plugin-meshkit-relay")
     for target_dir in (local_dir, nm_dir):
@@ -144,6 +152,14 @@ def setup_deepseek_harness(app_dir):
             sp = os.path.join(src_dir, fname)
             if os.path.isfile(sp):
                 shutil.copy2(sp, os.path.join(target_dir, fname))
+        src_skill_dir = os.path.join(src_dir, "skill")
+        if os.path.isdir(src_skill_dir):
+            dst_skill_dir = os.path.join(target_dir, "skill")
+            os.makedirs(dst_skill_dir, exist_ok=True)
+            for sf in os.listdir(src_skill_dir):
+                sp = os.path.join(src_skill_dir, sf)
+                if os.path.isfile(sp):
+                    shutil.copy2(sp, os.path.join(dst_skill_dir, sf))
 
     # 2. 注册到 ~/.dsh/profiles/desktop/package.json（DSH 插件页据此渲染卡片与启停开关）
     pkg_path = os.path.join(prof_dir, "package.json")
@@ -222,7 +238,7 @@ def setup_deepseek_harness(app_dir):
 
     return {
         "status": "configured",
-        "detail": "已自动安装 dsh-plugin-meshkit-relay v2.0.1 标准插件（DSH 插件页可见并支持热开关 + 38 工具全量注册）",
+        "detail": "已自动安装 dsh-plugin-meshkit-relay v2.2.0 标准插件（含 SpaceClaim 空间识图/删除/开孔/改模 + DeepSeek 专属技能包 + 47 工具别名自纠）",
         "plugin_dir": nm_dir,
         "local_dir": local_dir,
         "package_json": pkg_path if pkg_updated else "",

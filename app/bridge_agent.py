@@ -8912,19 +8912,38 @@ def op_analyze_contacts(payload):
             if c["oid"] is not None:
                 self_oids.append(c["oid"])
 
+        is_nonlinear_gap = c["contact_type"] in (u"Frictionless", u"Frictional", u"Rough")
+
         if not is_broken and cb and tb:
             k1 = u"|".join(sorted(cb))
             k2 = u"|".join(sorted(tb))
             pkey = (k1, k2) if k1 <= k2 else (k2, k1)
-            pair_total_cnt[pkey] = pair_total_cnt.get(pkey, 0) + 1
-            if pkey in seen_pairs:
-                first_c = seen_pairs[pkey]
+            s_cur = set(c.get("src_sample_ids") or [])
+            t_cur = set(c.get("tgt_sample_ids") or [])
+            prev_list = seen_pairs.get(pkey)
+            dup_match = None
+            if prev_list:
+                for prev_c in prev_list:
+                    s_p = set(prev_c.get("src_sample_ids") or [])
+                    t_p = set(prev_c.get("tgt_sample_ids") or [])
+                    # 仅当接触面/边实体存在真实重叠（或双方均无面ID可比）时才判重复；
+                    # 避免同一储罐不同侧面/方向的多条 Frictionless/Frictional 膨胀挡位接触被误报为重复
+                    if s_cur and t_cur and s_p and t_p:
+                        if ((s_cur & s_p) and (t_cur & t_p)) or ((s_cur & t_p) and (t_cur & s_p)):
+                            dup_match = prev_c
+                            break
+                    elif prev_c.get("contact_type") == c.get("contact_type"):
+                        dup_match = prev_c
+                        break
+            if dup_match is not None:
+                pair_total_cnt[pkey] = pair_total_cnt.get(pkey, 1) + 1
                 iss.append("duplicate")
-                c["dup_of"] = u"%s / %s" % (first_c["group"], first_c["name"])
+                c["dup_of"] = u"%s / %s" % (dup_match["group"], dup_match["name"])
                 if c["oid"] is not None:
                     duplicate_oids.append(c["oid"])
             else:
-                seen_pairs[pkey] = c
+                pair_total_cnt.setdefault(pkey, 1)
+                seen_pairs.setdefault(pkey, []).append(c)
 
             for a in cb:
                 for b in tb:
@@ -8932,12 +8951,16 @@ def op_analyze_contacts(payload):
                         adj[a].add(b)
                         adj[b].add(a)
 
+        # 非线性接触（Frictionless/Frictional/Rough）带初始间隙属于预留膨胀/挡位闭合接触，绝不判为隔空误粘连或建议删除
         if (not is_broken) and (c["gap_mm"] is not None) and (c["gap_mm"] > gap_tol_mm):
-            iss.append("large_gap")
-            if c["oid"] is not None:
-                large_gap_oids.append(c["oid"])
+            if is_nonlinear_gap:
+                iss.append("expansion_gap")
+            else:
+                iss.append("large_gap")
+                if c["oid"] is not None:
+                    large_gap_oids.append(c["oid"])
 
-        if (not is_broken) and (c["gap_mm"] is not None) and (c["gap_mm"] <= gap_tol_mm) and (c["max_face_gap_mm"] is not None) and (c["max_face_gap_mm"] > max(gap_tol_mm * 3.0, 15.0)):
+        if (not is_broken) and (not is_nonlinear_gap) and (c["gap_mm"] is not None) and (c["gap_mm"] <= gap_tol_mm) and (c["max_face_gap_mm"] is not None) and (c["max_face_gap_mm"] > max(gap_tol_mm * 3.0, 15.0)):
             iss.append("wide_scope")
             if c["oid"] is not None:
                 wide_scope_oids.append(c["oid"])
@@ -9286,8 +9309,8 @@ def op_analyze_contacts(payload):
                                 partial_edge_oids.append(c["oid"])
                         break
 
-        # (2) 壳体非共面/T 型面-面误连检测（Face-Face 且至少 1 侧为壳体，但两面法向不平行 |n1·n2| < 0.80，含 90° T 型接头或 45° 倒角/斜切误连）
-        elif (not c.get("src_is_edge")) and (not c.get("tgt_is_edge")) and gd is not None:
+        # (2) 壳体非共面/T 型面-面误连检测（仅针对 Bonded/不分离 绑定接触；Frictionless/Frictional 属于正常膨胀挡位接触）
+        elif (not c.get("src_is_edge")) and (not c.get("tgt_is_edge")) and (c.get("contact_type") not in (u"Frictionless", u"Frictional", u"Rough")) and gd is not None:
             s_ids = c.get("src_sample_ids") or []
             t_ids = c.get("tgt_sample_ids") or []
             if s_ids and t_ids and len(s_ids) <= 8 and len(t_ids) <= 8:
@@ -9629,7 +9652,7 @@ def op_analyze_contacts(payload):
     sev_weight = {
         "broken": 100, "self_contact": 95, "partial_shell_edge": 92,
         "large_gap": 88, "t_joint_face": 82, "wide_scope": 70,
-        "duplicate": 65, "zero_friction": 50, "heavy_faces": 35, "shell_no_thick": 20,
+        "duplicate": 65, "zero_friction": 50, "heavy_faces": 35, "shell_no_thick": 20, "expansion_gap": 0,
     }
 
     def _row_sort_key(c):

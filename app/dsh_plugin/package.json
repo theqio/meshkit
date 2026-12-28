@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-meshkit-relay",
-  "version": "2.0.1",
-  "description": "MeshKit AI 工程工作台直连插件（全站 38 个 ANSYS SpaceClaim / Mechanical / Fluent / 求解 / 报告工具 + 悬浮窗双向自动回传，支持插件页一键启停）",
+  "version": "2.2.3",
+  "description": "MeshKit AI 工程工作台直连插件（全站 47 个 ANSYS SpaceClaim 识方位/删除/开孔/改模 + Mechanical / Fluent / 求解 / 报告工具 + DeepSeek 专属技能包与参数自纠）",
   "author": "MeshKit AI",
   "license": "MIT",
   "keywords": [
@@ -19,6 +19,7 @@
   },
   "files": [
     "index.mjs",
+    "skill",
     "cordis.patch.yml",
     "package.json"
   ],
