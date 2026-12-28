@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -324,6 +325,63 @@ TOOLS: List[Dict[str, Any]] = [
         "read_only": True,
         "description": "获取 MeshKit AI 完整 7 步操作接口速查手册（用户意图→工具名→参数示例），帮助接入的 AI 一秒上手直接操作软件。",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "meshkit_discover_api",
+        "category": "系统",
+        "read_only": True,
+        "description": "动态发现 MeshKit AI 全量可用接口（包含所有未单独封装成 MCP 工具的 HTTP /api/* 路由、SpaceClaim Groups/缓存/还原接口、Mechanical bridge_agent 底层 OPS 原子操作，以及本地源码查找路径与检索方法）。当现有工具列表里没有你要的功能时，先调用本工具自动查到精确路由与参数，再用 meshkit_call_api 直接执行！",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "可选：中英文关键词检索（如 'groups'、'分组命名'、'restore'、'cache'、'contact'、'material'、'fluent'、'report'；留空返回全站分类总览与源码查找路径）",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["all", "http", "mech_op", "mcp_tool"],
+                    "default": "all",
+                    "description": "过滤类型：all（全部，默认）、http（server.py HTTP 路由）、mech_op（bridge_agent.py Mechanical 原子操作）、mcp_tool（核心 MCP 工具）",
+                },
+                "limit": {
+                    "type": "integer",
+                    "default": 25,
+                    "description": "每类最多返回条数（默认 25，最大 80）",
+                },
+            },
+        },
+    },
+    {
+        "name": "meshkit_call_api",
+        "category": "系统",
+        "read_only": False,
+        "description": "通用安全调用器：直接调用通过 meshkit_discover_api 查到的任意本机 MeshKit HTTP 接口（仅允许访问 http://127.0.0.1:8765/api/*，包含通过 POST /api/op 调用任意 Mechanical bridge_agent 底层 op）。严禁凭空猜测路径，必须先用 meshkit_discover_api 查明精确 path 与参数再调用。",
+        "inputSchema": {
+            "type": "object",
+            "required": ["path"],
+            "properties": {
+                "method": {
+                    "type": "string",
+                    "enum": ["GET", "POST"],
+                    "default": "POST",
+                    "description": "HTTP 方法：GET 或 POST（默认 POST）",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "以 /api/ 开头的精确接口路径（可带 query string，例如 '/api/scdm/groups/load'、'/api/scdm/groups/action'、'/api/op'）",
+                },
+                "body": {
+                    "type": "object",
+                    "description": "POST 请求的 JSON 请求体对象（GET 时可省略）",
+                },
+                "timeout_s": {
+                    "type": "number",
+                    "default": 120,
+                    "description": "超时时间（秒，默认 120，最大 300）",
+                },
+            },
+        },
     },
     {
         "name": "meshkit_set_mode",
@@ -997,6 +1055,14 @@ TOOL_ALIASES: Dict[str, str] = {
     "scdm_move_parts": "scdm_edit_body",
     "scdm_undo": "scdm_edit_body",
     "scdm_redo": "scdm_edit_body",
+    "discover_api": "meshkit_discover_api",
+    "find_api": "meshkit_discover_api",
+    "search_api": "meshkit_discover_api",
+    "list_apis": "meshkit_discover_api",
+    "list_routes": "meshkit_discover_api",
+    "call_api": "meshkit_call_api",
+    "invoke_api": "meshkit_call_api",
+    "http_api": "meshkit_call_api",
     "scdm_restore": "scdm_edit_body",
     "scdm_cut_openings": "scdm_modify_geometry",
     "scdm_merge_walls": "scdm_modify_geometry",
@@ -1066,6 +1132,326 @@ def dispatch_tool(name: str, args: Optional[Dict[str, Any]], ctx: Dict[str, Call
 
 
 # ============================================================================
+# 2.5 动态全量接口自发现引擎（按 mtime 缓存，新增接口自动可查、零人工维护）
+# ============================================================================
+_DISCOVER_CACHE: Dict[str, Any] = {}
+
+_DISCOVER_SYNONYMS: Dict[str, List[str]] = {
+    "分组命名": ["groups", "group", "scdm/groups", "face"],
+    "面分组": ["groups", "scdm/groups", "face", "named"],
+    "流体边界": ["groups", "scdm/groups", "fluent", "boundary", "inlet", "outlet"],
+    "边界命名": ["groups", "scdm/groups", "named"],
+    "还原": ["restore", "backup", "undo"],
+    "备份": ["restore", "backup"],
+    "缓存": ["cache", "clear"],
+    "接触": ["contact", "contacts", "gap", "missing"],
+    "材料": ["material", "materials", "mat"],
+    "重命名": ["rename", "group", "organize"],
+    "分组": ["group", "groups", "organize"],
+    "网格": ["mesh", "size", "quality", "failed"],
+    "流体": ["fluent", "tank", "fluid", "groups"],
+    "求解": ["solve", "monitor", "error", "fix"],
+    "报告": ["report", "word", "docx", "scheme", "shot", "image"],
+    "截图": ["report", "shot", "image", "capture", "red_zone"],
+    "开孔": ["cut", "opening", "edit_body", "scdm"],
+    "抑制": ["suppress", "scdm"],
+    "3d": ["viewer3d", "preview_mesh", "mech_3d", "mesh"],
+    "更新": ["updater", "update", "version"],
+    "记忆": ["memory", "rule", "pref"],
+    "反馈": ["feedback", "mesh_feedback"],
+}
+
+
+def _classify_route_cat(path: str) -> str:
+    p = path.lower()
+    if p.startswith("/api/scdm/groups"):
+        return "1 SpaceClaim 分组命名 (Groups)"
+    if p.startswith("/api/scdm"):
+        return "1 SpaceClaim 模型体检与处理"
+    if p.startswith("/api/material") or p.startswith("/api/geom") or p.startswith("/api/group") or p.startswith("/api/organize"):
+        return "2 重命名分组与材料库"
+    if "contact" in p:
+        return "3 接触关系"
+    if p.startswith("/api/mesh") or p.startswith("/api/memory") or p.startswith("/api/preset") or p.startswith("/api/ovr"):
+        return "4 网格划分与规则"
+    if p.startswith("/api/solve"):
+        return "5 求解监控与排错"
+    if p.startswith("/api/fluent"):
+        return "6 Fluent 流体设置"
+    if p.startswith("/api/report") or "shot" in p:
+        return "7 截图与 Word 报告"
+    if p.startswith("/api/viewer3d") or "3d" in p:
+        return "3D 视口"
+    if p.startswith("/api/ai") or p.startswith("/api/v1"):
+        return "AI 网关与互通"
+    if p.startswith("/api/updater") or p.startswith("/api/update"):
+        return "版本更新"
+    return "系统与通用桥接"
+
+
+def _scan_server_routes(server_py: str) -> List[Dict[str, Any]]:
+    if not os.path.isfile(server_py):
+        return []
+    mt = os.path.getmtime(server_py)
+    ck = ("server", server_py, mt)
+    if ck in _DISCOVER_CACHE:
+        return _DISCOVER_CACHE[ck]
+
+    with open(server_py, "r", encoding="utf-8-sig", errors="replace") as f:
+        lines = f.readlines()
+
+    routes: List[Dict[str, Any]] = []
+    cur_method = ""
+    route_re = re.compile(r'^\s*(?:el)?if\s+path\s*(==\s*["\'](/api/[^"\']+)["\']|\.startswith\(\s*["\'](/api/[^"\']+)["\']\))')
+    body_key_re = re.compile(r'body\.get\(\s*["\']([a-zA-Z0-9_]+)["\']')
+    qs_key_re = re.compile(r'qs\.get\(\s*["\']([a-zA-Z0-9_]+)["\']')
+    allowed_ops_re = re.compile(r'allowed_ops\s*=\s*\(([^)]+)\)', re.S)
+
+    for idx, line in enumerate(lines):
+        if re.match(r'^\s+def\s+do_GET\s*\(', line):
+            cur_method = "GET"
+            continue
+        if re.match(r'^\s+def\s+do_POST\s*\(', line):
+            cur_method = "POST"
+            continue
+        if not cur_method:
+            continue
+        m = route_re.match(line)
+        if not m:
+            continue
+        rpath = m.group(2) or (m.group(3) + "*")
+        # Inspect next ~35 lines inside this route handler to extract parameter keys & comments
+        block = "".join(lines[idx:min(len(lines), idx + 38)])
+        # Stop block at next sibling `if path ==`
+        sub_lines = [lines[idx]]
+        base_indent = len(line) - len(line.lstrip())
+        for nxt in lines[idx + 1:min(len(lines), idx + 45)]:
+            if nxt.strip() and (len(nxt) - len(nxt.lstrip())) <= base_indent and re.match(r'^\s*(if\s+path|def\s+)', nxt):
+                break
+            sub_lines.append(nxt)
+        block = "".join(sub_lines)
+
+        params = []
+        seen_p = set()
+        for pk in body_key_re.findall(block) + qs_key_re.findall(block):
+            if pk not in seen_p:
+                seen_p.add(pk)
+                params.append(pk)
+
+        sub_ops = []
+        mop = allowed_ops_re.search(block)
+        if mop:
+            sub_ops = re.findall(r'["\']([a-zA-Z0-9_]+)["\']', mop.group(1))
+
+        # Grab nearby comment above or inside handler
+        comment = ""
+        for back in range(1, 3):
+            if idx - back >= 0:
+                cl = lines[idx - back].strip()
+                if cl.startswith("#"):
+                    comment = cl.lstrip("# ").strip()
+                    break
+        if not comment:
+            for sl in sub_lines[1:6]:
+                s = sl.strip()
+                if s.startswith("#"):
+                    comment = s.lstrip("# ").strip()
+                    break
+
+        entry: Dict[str, Any] = {
+            "method": cur_method,
+            "path": rpath,
+            "category": _classify_route_cat(rpath),
+            "params": params[:18],
+            "source": f"app/server.py:L{idx + 1}",
+        }
+        if sub_ops:
+            entry["ops"] = sub_ops
+        if comment:
+            entry["note"] = comment[:120]
+        routes.append(entry)
+
+    _DISCOVER_CACHE[ck] = routes
+    return routes
+
+
+def _scan_bridge_ops(bridge_py: str) -> List[Dict[str, Any]]:
+    if not os.path.isfile(bridge_py):
+        return []
+    mt = os.path.getmtime(bridge_py)
+    ck = ("bridge", bridge_py, mt)
+    if ck in _DISCOVER_CACHE:
+        return _DISCOVER_CACHE[ck]
+
+    with open(bridge_py, "r", encoding="utf-8-sig", errors="replace") as f:
+        lines = f.readlines()
+
+    # Map function name -> (line_no, doc)
+    fn_info: Dict[str, Any] = {}
+    for idx, line in enumerate(lines):
+        mf = re.match(r'^def\s+(op_[a-zA-Z0-9_]+)\s*\(', line)
+        if mf:
+            fn = mf.group(1)
+            doc = ""
+            if idx + 1 < len(lines):
+                nxt = lines[idx + 1].strip()
+                md = re.match(r'^[uUrR]?(?:"""|\'\'\'|["\'])(.+)', nxt)
+                if md:
+                    doc = md.group(1).strip('"\' ')
+            fn_info[fn] = (idx + 1, doc[:120])
+
+    ops: List[Dict[str, Any]] = []
+    seen = set()
+    # Match both OPS["foo"] = op_bar and dict entries "foo": op_bar
+    op_re1 = re.compile(r'OPS\[\s*[uU]?["\']([a-zA-Z0-9_]+)["\']\s*\]\s*=\s*(op_[a-zA-Z0-9_]+)')
+    op_re2 = re.compile(r'["\']([a-zA-Z0-9_]+)["\']\s*:\s*(op_[a-zA-Z0-9_]+)')
+    for line in lines:
+        for rgx in (op_re1, op_re2):
+            for op_name, fn_name in rgx.findall(line):
+                if op_name in seen:
+                    continue
+                seen.add(op_name)
+                ln, doc = fn_info.get(fn_name, (0, ""))
+                ops.append({
+                    "op": op_name,
+                    "handler": fn_name,
+                    "call_via": "POST /api/op",
+                    "body_example": {"op": op_name, "payload": {}},
+                    "doc": doc,
+                    "source": f"app/bridge_agent.py:L{ln}" if ln else "app/bridge_agent.py",
+                })
+
+    _DISCOVER_CACHE[ck] = ops
+    return ops
+
+
+def discover_meshkit_apis(
+    app_dir: str,
+    query: str = "",
+    kind: str = "all",
+    limit: int = 25,
+    base_url: str = "http://127.0.0.1:8765",
+) -> Dict[str, Any]:
+    """动态检索 MeshKit 全量 HTTP 接口、Mechanical 底层 OPS 与 MCP 工具，并给出精确本地源码定位路径"""
+    q = (query or "").strip()
+    k = (kind or "all").strip().lower()
+    if k not in ("all", "http", "mech_op", "mcp_tool"):
+        k = "all"
+    lim = max(1, min(int(limit or 25), 80))
+    root_dir = os.path.dirname(os.path.abspath(app_dir))
+    server_py = os.path.join(app_dir, "server.py")
+    bridge_py = os.path.join(app_dir, "bridge_agent.py")
+
+    # Build expanded search tokens (supports Chinese -> English route synonyms)
+    tokens: List[str] = []
+    if q:
+        raw_parts = [p.strip().lower() for p in re.split(r'[\s,，、/|]+', q) if p.strip()]
+        for p in raw_parts:
+            tokens.append(p)
+            for zh, syns in _DISCOVER_SYNONYMS.items():
+                if zh in p or p in zh:
+                    tokens.extend(syns)
+        # Deduplicate while preserving order
+        seen_t = set()
+        tokens = [t for t in tokens if not (t in seen_t or seen_t.add(t))]
+
+    def _score_text(txt: str) -> int:
+        if not tokens:
+            return 1
+        tl = txt.lower()
+        sc = 0
+        for tok in tokens:
+            if tok in tl:
+                sc += 3 if len(tok) >= 4 else 1
+        return sc
+
+    http_all = _scan_server_routes(server_py)
+    ops_all = _scan_bridge_ops(bridge_py)
+    mcp_all = [t for t in TOOLS if not t.get("app_only")]
+
+    res_mcp: List[Dict[str, Any]] = []
+    res_http: List[Dict[str, Any]] = []
+    res_ops: List[Dict[str, Any]] = []
+
+    if k in ("all", "mcp_tool"):
+        scored = []
+        for t in mcp_all:
+            blob = f"{t['name']} {t.get('category','')} {t.get('description','')}"
+            sc = _score_text(blob)
+            if sc > 0:
+                scored.append((sc, {
+                    "name": t["name"],
+                    "category": t.get("category", ""),
+                    "read_only": bool(t.get("read_only")),
+                    "params": list(((t.get("inputSchema") or {}).get("properties") or {}).keys()),
+                    "description": t.get("description", "")[:140],
+                }))
+        if tokens:
+            scored.sort(key=lambda x: -x[0])
+        res_mcp = [x[1] for x in scored[:lim]]
+
+    if k in ("all", "http"):
+        scored = []
+        for r in http_all:
+            blob = f"{r['method']} {r['path']} {r.get('category','')} {' '.join(r.get('params') or [])} {' '.join(r.get('ops') or [])} {r.get('note','')}"
+            sc = _score_text(blob)
+            if sc > 0:
+                scored.append((sc, r))
+        if tokens:
+            scored.sort(key=lambda x: -x[0])
+        res_http = [x[1] for x in scored[:lim]]
+
+    if k in ("all", "mech_op"):
+        scored = []
+        for o in ops_all:
+            blob = f"{o['op']} {o['handler']} {o.get('doc','')}"
+            sc = _score_text(blob)
+            if sc > 0:
+                scored.append((sc, o))
+        if tokens:
+            scored.sort(key=lambda x: -x[0])
+        res_ops = [x[1] for x in scored[:lim]]
+
+    cat_summary: Dict[str, int] = {}
+    for r in http_all:
+        cat_summary[r["category"]] = cat_summary.get(r["category"], 0) + 1
+
+    return {
+        "ok": True,
+        "query": q,
+        "expanded_tokens": tokens,
+        "totals": {
+            "mcp_tools": len(mcp_all),
+            "http_routes": len(http_all),
+            "mech_bridge_ops": len(ops_all),
+        },
+        "http_categories": cat_summary,
+        "mcp_tools": res_mcp,
+        "http_routes": res_http,
+        "mech_bridge_ops": res_ops,
+        "how_to_call": {
+            "prefer_mcp_tool": "若 mcp_tools 中已有匹配工具，优先直接调用该 MCP 工具。",
+            "call_http_route": "若未单独封装为 MCP 工具，直接调用 meshkit_call_api({method, path, body}) 执行 http_routes 中查到的接口。",
+            "call_mech_op": "调用 mech_bridge_ops 中的任意底层操作：meshkit_call_api({method: 'POST', path: '/api/op', body: {op: '<op名>', payload: {...}}})。",
+            "direct_http_discovery": f"也可随时访问 GET {base_url.rstrip('/')}/api/ai/routes?q=<关键词> 获取最新接口清单。",
+        },
+        "source_lookup_guide": {
+            "meshkit_root": root_dir,
+            "app_dir": app_dir,
+            "where_to_look": [
+                {"role": "全部 HTTP 接口路由与参数解析", "path": os.path.join(app_dir, "server.py"), "grep": 'if path == "/api/'},
+                {"role": "全部 Mechanical 底层原子操作 (OPS)", "path": os.path.join(app_dir, "bridge_agent.py"), "grep": 'def op_'},
+                {"role": "SpaceClaim 分组命名 (Groups / 选面建组)", "path": os.path.join(app_dir, "scdm_groups.py"), "grep": 'def _op_'},
+                {"role": "SpaceClaim 实时 AddIn 指令", "path": os.path.join(app_dir, "scdm_addin", "MeshKitScdmBridge.cs"), "grep": 'op == "'},
+                {"role": "SpaceClaim 诊断/对齐/裁切/流体域处理", "path": os.path.join(app_dir, "scdm_process.py"), "grep": 'def fix_'},
+                {"role": "各页面精确前端调用样例 (最直观的参数格式)", "path": os.path.join(app_dir, "static"), "grep": "api('/api/"},
+            ],
+            "rule": "严禁凭空猜测未验证的接口 URL，严禁私自手写临时 ANSYS IronPython 脚本绕过 MeshKit；找不到现成 MCP 工具时，先用 meshkit_discover_api 检索或按上述路径读取源码确认精确参数，再用 meshkit_call_api 执行。",
+        },
+    }
+
+
+# ============================================================================
 # 3. MCP (Model Context Protocol) JSON-RPC 2.0 处理器
 # ============================================================================
 def build_ai_playbook(base_url: str = "http://127.0.0.1:8765", live_status: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1085,6 +1471,7 @@ def build_ai_playbook(base_url: str = "http://127.0.0.1:8765", live_status: Opti
 
     quick_routes = [
         {"intent": "查看连接状态 / Mechanical 识别不到排查", "tools": ["meshkit_status", "mech_diagnose_connection", "solve_list_instances"]},
+        {"intent": "查找未封装接口并直接调用（如 SpaceClaim Groups 选面分组、还原备份、清缓存或任意底层 op）", "tools": ["meshkit_discover_api", "meshkit_call_api"]},
         {"intent": "1 SpaceClaim 认结构/读当前选中/查方位/高亮/抑制删除/开孔/几何修改", "tools": ["scdm_spatial_map", "scdm_get_selection", "scdm_find_parts", "scdm_highlight_parts", "scdm_suppress_parts", "scdm_diagnose_geometry", "scdm_modify_geometry", "scdm_edit_body", "scdm_get_status", "scdm_get_memory"]},
         {"intent": "2 重命名分组与改材料（Q235/Q355/PE）", "tools": ["mech_list_bodies", "mech_auto_scan_groups", "mech_apply_rename_group", "mech_move_body_group", "mech_list_materials", "mech_set_body_materials"]},
         {"intent": "3 接触关系体检、删除重复、补建与 3D 定位", "tools": ["mech_analyze_contacts", "mech_modify_contacts", "mech_focus_entity"]},
@@ -1112,6 +1499,7 @@ def build_ai_playbook(base_url: str = "http://127.0.0.1:8765", live_status: Opti
     md_lines.append("3. 正在求解中的实例（`is_solving=true`）只能调纯只读的 `solve_monitor`，绝不下发写操作。")
     md_lines.append("4. 许用应力必须按材料屈服强度/安全系数动态计算（如 Q235/1.25=188 MPa，Q355/1.25=284 MPa），严禁写死 188。")
     md_lines.append("5. 集装箱角件无论在哪都必须单独成组保留；补建接触 Group 一律覆盖全体 Geometry。")
+    md_lines.append("6. **未单独写入工具表的功能如何自动查找并调用**：先调用 `meshkit_discover_api({\"query\": \"关键词\"})`（或读取 `GET /api/ai/routes?q=关键词`），它会动态扫描 `app/server.py` 全部 `/api/*` 路由、`app/bridge_agent.py` 全部 `OPS` 以及精确的本地源码定位路径（`source_lookup_guide`）；确认精确 `path` 与参数后，直接用 `meshkit_call_api({\"method\":\"POST\",\"path\":\"/api/...\",\"body\":{...}})` 执行。**严禁凭空猜测 URL 或私自编写 ANSYS 临时脚本！**")
     md_lines.append("")
     md_lines.append("## 高频调用参数样例（照此格式一次成功）：")
     md_lines.append('- 认模型结构与方位：`scdm_spatial_map({})` → 查某位置零件：`scdm_find_parts({"zone":"右侧壁","keyword":"风"})` → 先高亮确认：`scdm_highlight_parts({"zone":"右侧壁","keyword":"风"})`')

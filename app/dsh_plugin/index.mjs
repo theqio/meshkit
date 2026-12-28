@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'meshkit-relay'
-export const VERSION = '2.2.3'
+export const VERSION = '2.3.0'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SKILL_DIR = join(__dirname, 'skill')
@@ -34,7 +34,7 @@ const MAX_TOOL_ROUNDS = 8
 const LOG_PATH = join(homedir(), '.dsh', 'profiles', 'desktop', 'meshkit-relay.log')
 
 const LONG_RUNNING_TOOL_RE =
-  /(contacts|mesh|solve|fluent|report|screenshot|rename|auto_scan|modify|fix|generate|export|capture|refresh|extract|diagnose|suppress|edit_body|spatial_map)/i
+  /(contacts|mesh|solve|fluent|report|screenshot|rename|auto_scan|modify|fix|generate|export|capture|refresh|extract|diagnose|suppress|edit_body|spatial_map|call_api)/i
 
 const COMPLEX_TASK_RE =
   /(报错|错误|不收敛|诊断|修复|接触|网格|报告|截图|云图|红区|应力|分组|重命名|材料|简化|求解|fluent|优化|分析|开孔|删除|平移|修改|方位|结构|壁板|角件)/i
@@ -96,6 +96,14 @@ const TOOL_ALIASES = {
   viewer3d: 'meshkit_open_3d_viewer',
   status: 'meshkit_status',
   playbook: 'meshkit_playbook',
+  discover_api: 'meshkit_discover_api',
+  find_api: 'meshkit_discover_api',
+  search_api: 'meshkit_discover_api',
+  list_apis: 'meshkit_discover_api',
+  list_routes: 'meshkit_discover_api',
+  call_api: 'meshkit_call_api',
+  invoke_api: 'meshkit_call_api',
+  http_api: 'meshkit_call_api',
 }
 
 // Keep live tool schemas in memory so error responses can always include exact parameter hints

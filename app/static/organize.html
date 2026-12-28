@@ -1309,12 +1309,18 @@ async function loadMode(){
 }
 
 async function checkPing(){
-  const r = await api('/api/ping');
+  const r = await api('/api/instances');
   const dot = $('mechDot'), txt = $('mechTxt'), vt = $('verTag');
-  if(r && r.ok){
+  const list = (r && r.instances) || [];
+  const curPid = (r && r.target != null) ? r.target : PICKED_PID;
+  const active = list.find(x => Number(x.pid) === Number(curPid)) || list.find(x => x.connected) || list[0];
+  if(active && active.connected){
     dot.className = 'dot on';
-    txt.textContent = 'Mechanical 已连接' + (r.project ? ` · ${r.project}` : '');
-    if(vt) vt.textContent = 'v' + (r.version || '—');
+    txt.textContent = 'Mechanical 已连接' + (active.project ? ` · ${active.project}` : ` · PID ${active.pid}`);
+    if(vt && active.version) vt.textContent = 'v' + active.version;
+  }else if(active){
+    dot.className = 'dot off';
+    txt.textContent = `Mechanical 待连接 · ${active.project || ('PID ' + active.pid)}`;
   }else{
     dot.className = 'dot off';
     txt.textContent = 'Mechanical 未连接';
@@ -1322,26 +1328,48 @@ async function checkPing(){
 }
 
 async function loadAgents(){
-  const r = await api('/api/agents');
+  const r = await api('/api/instances');
   if(!r || !r.ok) return;
-  INSTANCES = r.agents || r.instances || [];
+  INSTANCES = r.instances || [];
   const sel = $('agentSel'); if(!sel) return;
-  const cur = (r.target != null ? r.target : r.target_pid);
+  const cur = (r.target != null ? r.target : PICKED_PID);
   sel.innerHTML = INSTANCES.length
-    ? INSTANCES.map(x => `<option value="${x.pid}" ${Number(x.pid)===Number(cur)?'selected':''}>${esc(x.project || 'PID '+x.pid)} (PID ${x.pid})${Number(x.pid)===Number(cur)?' · 当前':''}</option>`).join('')
+    ? INSTANCES.map(x => {
+        const stLbl = x.connected ? '已连接' : '待连接';
+        const curLbl = (Number(x.pid) === Number(cur)) ? ' · 当前' : '';
+        return `<option value="${x.pid}" ${Number(x.pid)===Number(cur)?'selected':''}>${esc(x.project || 'PID '+x.pid)} (PID ${x.pid}) [${stLbl}]${curLbl}</option>`;
+      }).join('')
     : '<option value="">未检测到 Mechanical 实例</option>';
   PICKED_PID = cur || (INSTANCES[0] && INSTANCES[0].pid) || null;
   const activeInst = INSTANCES.find(x => Number(x.pid) === Number(PICKED_PID)) || INSTANCES[0];
-  const txt = $('mechTxt'), dot = $('mechDot');
-  if(activeInst && txt){
+  const txt = $('mechTxt'), dot = $('mechDot'), vt = $('verTag');
+  if(activeInst && activeInst.connected){
     if(dot) dot.className = 'dot on';
-    txt.textContent = 'Mechanical 已连接' + (activeInst.project ? ` · ${activeInst.project}` : ` · PID ${activeInst.pid}`);
+    if(txt) txt.textContent = 'Mechanical 已连接' + (activeInst.project ? ` · ${activeInst.project}` : ` · PID ${activeInst.pid}`);
+    if(vt && activeInst.version) vt.textContent = 'v' + activeInst.version;
+  }else if(activeInst){
+    if(dot) dot.className = 'dot off';
+    if(txt) txt.textContent = `Mechanical 待连接 · ${activeInst.project || ('PID ' + activeInst.pid)}（点「连接」接入）`;
+  }else{
+    if(dot) dot.className = 'dot off';
+    if(txt) txt.textContent = 'Mechanical 未连接';
   }
 }
 async function connectSelected(){
   const sel = $('agentSel');
   const pid = parseInt(sel && sel.value, 10) || PICKED_PID;
   if(!pid){ toast('未找到 Mechanical 实例'); return; }
+  const inst = INSTANCES.find(x => Number(x.pid) === Number(pid));
+  if(inst && !inst.connected){
+    setBusy(true, `正在向 Mechanical (PID ${pid}) 注入并连接桥接代理…`);
+    const cr = await api('/api/connect', {method:'POST', _timeoutMs: 45000, body: JSON.stringify({pid})});
+    setBusy(false);
+    if(!cr || (!cr.ok && !cr.connected)){
+      toast('自动连接未完成：' + ((cr && cr.error) || '可在 Mechanical Scripting 中按 Ctrl+V 运行已复制命令'), 6000);
+      await loadAgents();
+      return;
+    }
+  }
   const r = await api('/api/agent/select', {method:'POST', body: JSON.stringify({pid})});
   if(r && r.ok){
     toast(`已切换并连接 Mechanical 实例（PID ${pid}）`);

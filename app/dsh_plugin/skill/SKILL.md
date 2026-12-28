@@ -37,6 +37,7 @@ description: DeepSeek-optimized ANSYS CAE/CFD operator playbook for MeshKit AI (
 | 用户意图 | 必须调用的精确工具名（按先后顺序） |
 | :--- | :--- |
 | 查看全局状态 / 软件连不上 | `meshkit_status` →（Mechanical 未连时）`mech_diagnose_connection` |
+| **自动发现未写入的接口并直接调用** | `meshkit_discover_api`（动态查全部 `/api/*` 路由与 Mechanical 底层 `OPS`）→ `meshkit_call_api` |
 | 打开 3D 视口 / 移开遮挡零件 | `meshkit_open_3d_viewer` / `meshkit_3d_set_aside` |
 | **1 SpaceClaim 认结构 / 读当前选中 / 查方位 / 高亮** | `scdm_spatial_map` / `scdm_get_selection` → `scdm_find_parts` → `scdm_highlight_parts` |
 | **1 SpaceClaim 抑制 / 物理删除 / 开孔 / 改模** | `scdm_suppress_parts` / `scdm_edit_body` / `scdm_diagnose_geometry` → `scdm_modify_geometry` |
@@ -153,3 +154,43 @@ description: DeepSeek-optimized ANSYS CAE/CFD operator playbook for MeshKit AI (
 3. **多窗口保护**：多 Mechanical 窗口先调 `solve_list_instances`，绝不向 `is_solving=true` 窗口发送写操作。
 4. **动态许用应力**：`allowable_mpa = yield_mpa / safety_factor`（Q235/1.25=188 MPa，Q355/1.25=284 MPa），严禁写死 188。
 5. **工具报错自纠**：若工具返回 `ok=false` 与 `expected_schema`，立刻按提示修正参数重试 1 次，严禁重复发送完全相同的失败调用。
+
+---
+
+## 五、未写入的接口如何自动查找与调用（免硬编码扩展机制）
+
+当用户要求执行一个**不在上述核心工具表里**的 MeshKit 功能（例如 SpaceClaim `③ 分组命名 (Groups)` 选面建组、还原初始备份、清缓存、某项 Mechanical 底层 `op`，或版本后续新增的任意功能）时，**严禁瞎猜 URL，严禁私自手写 ANSYS IronPython 宏脚本**，严格按以下 3 步自动发现并调用：
+
+1. **第一步：一键动态查全量接口（最快，实时扫描最新代码）**
+   ```json
+   // 工具: meshkit_discover_api（支持中英文关键词，如 "分组命名"、"groups"、"restore"、"cache"、"contact"）
+   { "query": "分组命名" }
+   ```
+   - 返回内容自动包含：① 匹配的 MCP 工具（有现成的优先用）；② `app/server.py` 中所有匹配的 `GET/POST /api/*` 精确路径、参数字段与行号；③ `app/bridge_agent.py` 中所有匹配的 Mechanical 底层 `OPS`；④ `source_lookup_guide` 本地源码定位清单。
+   - 也可直接访问 HTTP 端点：`GET http://127.0.0.1:8765/api/ai/routes?q=<关键词>`。
+
+2. **第二步：如需确认完整参数格式，按以下固定路径精准查源码**（根目录路径由 `meshkit_discover_api` 的 `source_lookup_guide.app_dir` 动态给出，常见为 `D:\MeshKit_AI\app` 或开发目录 `...\meshkit\app`）：
+   - **全部 HTTP 接口与字段解析**：`<app_dir>/server.py` → 检索 `if path == "/api/`
+   - **全部 Mechanical 底层操作 (OPS)**：`<app_dir>/bridge_agent.py` → 检索 `def op_` 或 `OPS[`（统一通过 `POST /api/op` 传 `{"op":"<名>","payload":{...}}` 调用）
+   - **SpaceClaim 分组命名 (Groups / 流体边界选面)**：`<app_dir>/scdm_groups.py` → 检索 `def _op_`
+   - **SpaceClaim 实时插件指令**：`<app_dir>/scdm_addin/MeshKitScdmBridge.cs` → 检索 `op == "`
+   - **SpaceClaim 诊断/对齐/裁切/流体域处理**：`<app_dir>/scdm_process.py` → 检索 `def fix_`
+   - **各页面最直观的真实 JSON 调用样例**：`<app_dir>/static/{scdm,organize,contacts,index,solve,fluent,report}.html` → 检索 `api('/api/`
+
+3. **第三步：用通用安全调用器直接执行**
+   ```json
+   // 工具: meshkit_call_api（仅限本机 /api/* 路径）
+   {
+     "method": "POST",
+     "path": "/api/scdm/groups/action",
+     "body": { "op": "create_group", "name": "inlet", "use_scdm_selection": true }
+   }
+   ```
+   调用 Mechanical 底层 `op` 示例：
+   ```json
+   {
+     "method": "POST",
+     "path": "/api/op",
+     "body": { "op": "<bridge_agent.py 中查到的 op 名>", "payload": {} }
+   }
+   ```

@@ -7894,12 +7894,87 @@ def _build_ai_tool_ctx() -> dict:
 
         return {"ok": False, "error": f"Unknown viewer3d action: {act}"}
 
+    def _t_discover_api(a):
+        import ai_gateway as _ag
+        a = a or {}
+        return _ag.discover_meshkit_apis(
+            APP_DIR,
+            query=str(a.get("query") or ""),
+            kind=str(a.get("kind") or "all"),
+            limit=int(a.get("limit") or 25),
+            base_url=f"http://127.0.0.1:{PORT}",
+        )
+
+    def _t_call_api(a):
+        a = a or {}
+        method = str(a.get("method") or "POST").strip().upper()
+        if method not in ("GET", "POST"):
+            return {"ok": False, "error": f"不支持的 HTTP 方法: {method}（仅支持 GET / POST）"}
+        rpath = str(a.get("path") or "").strip()
+        if not rpath.startswith("/api/") or ".." in rpath or "\n" in rpath or "\r" in rpath or "://" in rpath:
+            return {"ok": False, "error": "安全限制：path 必须是以 /api/ 开头的本机相对路径（例如 /api/scdm/groups/load）"}
+        if rpath.split("?", 1)[0] in ("/api/config", "/api/ai/config"):
+            return {"ok": False, "error": "安全限制：不允许通过通用调用器读取/修改密钥配置端点"}
+        timeout_s = max(3.0, min(float(a.get("timeout_s") or 120.0), 300.0))
+        url = f"http://127.0.0.1:{PORT}{rpath}"
+        data_bytes = None
+        headers = {}
+        if method == "POST":
+            body_obj = a.get("body")
+            if body_obj is None:
+                body_obj = {}
+            data_bytes = json.dumps(body_obj, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+
+        def _redact_secrets(obj):
+            if isinstance(obj, dict):
+                return {k: ("***" if "api_key" in str(k).lower() or "token" in str(k).lower() else _redact_secrets(v)) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_redact_secrets(x) for x in obj]
+            return obj
+
+        import urllib.request as _ureq
+        import urllib.error as _uerr
+        try:
+            req = _ureq.Request(url, data=data_bytes, headers=headers, method=method)
+            with _ureq.urlopen(req, timeout=timeout_s) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                raw = resp.read()
+                if "application/octet-stream" in ctype or "image/" in ctype:
+                    return {
+                        "ok": True,
+                        "status": resp.status,
+                        "path": rpath,
+                        "content_type": ctype,
+                        "bytes": len(raw),
+                        "note": "返回为二进制/图片数据，已省略原始内容",
+                    }
+                txt = raw.decode("utf-8", errors="replace")
+                try:
+                    parsed = _redact_secrets(json.loads(txt))
+                    if isinstance(parsed, dict):
+                        parsed.setdefault("_called", f"{method} {rpath}")
+                        return parsed
+                    return {"ok": True, "_called": f"{method} {rpath}", "data": parsed}
+                except Exception:
+                    return {"ok": True, "status": resp.status, "path": rpath, "text": txt[:4000]}
+        except _uerr.HTTPError as e:
+            try:
+                err_body = e.read().decode("utf-8", errors="replace")[:500]
+            except Exception:
+                err_body = str(e)
+            return {"ok": False, "status": e.code, "path": rpath, "error": f"HTTP {e.code}: {err_body}"}
+        except Exception as e:
+            return {"ok": False, "path": rpath, "error": str(e)[:300]}
+
     return {
         "meshkit_open_3d_viewer": _t_open_3d_viewer,
         "meshkit_3d_set_aside": _t_3d_set_aside,
         "meshkit_viewer3d_data": _t_viewer3d_data,
         "meshkit_status": _t_status,
         "meshkit_playbook": _t_playbook,
+        "meshkit_discover_api": _t_discover_api,
+        "meshkit_call_api": _t_call_api,
         "meshkit_set_mode": _t_set_mode,
         "mech_diagnose_connection": _t_mech_diagnose,
         "scdm_get_status": _t_scdm_status,
@@ -8129,6 +8204,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/ai/playbook":
                 import ai_gateway as _ag
                 return self._json(_ag.build_ai_playbook("http://127.0.0.1:8765"))
+
+            if path == "/api/ai/routes":
+                import ai_gateway as _ag
+                q_arg = (qs.get("q") or qs.get("query") or [""])[0].strip()
+                k_arg = (qs.get("kind") or ["all"])[0].strip()
+                l_arg = (qs.get("limit") or ["25"])[0].strip()
+                lim_i = int(l_arg) if l_arg.isdigit() else 25
+                return self._json(_ag.discover_meshkit_apis(
+                    APP_DIR, query=q_arg, kind=k_arg, limit=lim_i, base_url=f"http://127.0.0.1:{PORT}"
+                ))
 
             if path == "/api/mech/diagnose":
                 import setup_ansys_plugins as _sap

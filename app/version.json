@@ -1,6 +1,6 @@
 {
-  "version": "2.3.0",
+  "version": "2.3.1",
   "build_date": "2026-12-28",
   "github_repo": "theqio/meshkit",
-  "changelog": "模型体检新增「③ 分组命名」（SpaceClaim Groups 逐面 3D 拾取、Ctrl 多选、同法向共面/同半径柱面快捷选面、CFD 常用边界预设、全实体完整混合渲染与热缓存秒开）；全面升级模型处理、重命名分组与接触关系 3D 交互排版（悬停发光轮廓、拆解/全屏修复、实心背景不透明）；模型处理全模型诊断提速 6 倍、零件分组规则优化、储罐膨胀预留间隙接触自动豁免、Mechanical 接触智能诊断中文乱码自动无损还原。"
+  "changelog": "新增未封装接口动态自发现与通用安全调用机制（meshkit_discover_api / meshkit_call_api / GET /api/ai/routes，实时检索 197 个 HTTP 路由、109 个 Mechanical 底层 OPS 与本地源码定位路径，双端插件手册同步升级）；修复重命名分组页改用 /api/instances 准确检测并一键自动连接 Mechanical 实例；包含 v2.3.0 全部功能（模型体检「③ 分组命名」SpaceClaim Groups 逐面 3D 拾取与全实体完整混合渲染、全站 3D 交互升级、诊断提速 6 倍、接触智能诊断中文乱码自动还原）。"
 }
