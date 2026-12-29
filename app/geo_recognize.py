@@ -119,8 +119,7 @@ ZUP_REBAR_TANK_GROUPS = (
     "储罐限位耳板与侧支架_6-7mm",
     "储罐固定板与槽轨_4-6mm",
     "限位三角加强筋_5-6mm小板",
-    "侧壁厚平板_5mm",
-    "侧端盖与百叶门框_3mm钣金",
+    "侧壁板与百叶门框_3-5mm",
     "薄壁门框与密封板_1.5-2mm",
 )
 
@@ -167,7 +166,12 @@ def _classify_zup_rebar_body(b):
     vol = float(b.get("vol") or 0.0)
     fill = vol / max(1.0, float(d0 * d1 * d2))
 
-    # 0) 幂等兼容：若体名已按 15 组标准前缀重命名，直接命中
+    # 0) 幂等兼容：若体名已按标准前缀（或旧版侧壁厚平板/3mm钣金前缀）重命名，直接命中
+    if (
+        leaf.startswith("侧壁厚平板_5mm") or full.startswith("侧壁厚平板_5mm")
+        or leaf.startswith("侧端盖与百叶门框_3mm钣金") or full.startswith("侧端盖与百叶门框_3mm钣金")
+    ):
+        return "侧壁板与百叶门框_3-5mm"
     for gname in ZUP_REBAR_TANK_GROUPS:
         if leaf.startswith(gname) or full.startswith(gname):
             return gname
@@ -257,24 +261,22 @@ def _classify_zup_rebar_body(b):
     ):
         return "主骨架矩形管与门楣_5-6mm"
 
-    # 14) 侧壁厚平板 (5mm: 侧端盖2, 侧端盖2_Upper, 侧端盖4)
-    if "侧端盖2" in llow or "侧端盖4" in llow:
-        return "侧壁厚平板_5mm"
-
-    # 15) 侧端盖与百叶门框 (3mm钣金: 侧端盖1, F1, F2, 百叶门框, 线束罩)
+    # 14) 侧壁板与百叶门框 (3-5mm: 侧端盖1/2/4 含中间夹板, F1, F2, 百叶门框, 线束罩)
     if (
         "侧端盖1" in llow
+        or "侧端盖2" in llow
+        or "侧端盖4" in llow
         or llow in ("f1", "f2")
         or "百叶门框" in llow
         or "线束罩" in llow
     ):
-        return "侧端盖与百叶门框_3mm钣金"
+        return "侧壁板与百叶门框_3-5mm"
 
     # ---- 纯几何兜底（适配未来同类 10 尺双层储罐改名模型）----
     if d2 >= 1800 and d1 >= 1200 and d0 >= 1000:
         return "储罐外层包钢壳体_5-12mm" if d2 >= 2080 else "储罐内层PE壳体_18mm"
     if d0 <= 9 and d1 >= 250 and d2 >= 500:
-        return "集装箱底板_5-8mm大平板" if d2 >= 1800 else "侧壁厚平板_5mm"
+        return "集装箱底板_5-8mm大平板" if d2 >= 1800 else "侧壁板与百叶门框_3-5mm"
     if d0 <= 7 and d2 <= 200:
         return "限位三角加强筋_5-6mm小板"
     if 95 <= d0 <= 105 and 95 <= d1 <= 105 and d2 >= 400:
@@ -282,7 +284,7 @@ def _classify_zup_rebar_body(b):
     if 45 <= d0 <= 155 and 65 <= d1 <= 155 and d2 >= 600:
         return "主骨架矩形管与门楣_5-6mm"
     if d0 <= 45 and d2 >= 700:
-        return "侧端盖与百叶门框_3mm钣金"
+        return "侧壁板与百叶门框_3-5mm"
     return "储罐限位耳板与侧支架_6-7mm"
 
 

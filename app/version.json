@@ -1,6 +1,6 @@
 {
-  "version": "2.3.1",
-  "build_date": "2026-12-28",
+  "version": "2.3.2",
+  "build_date": "2026-12-29",
   "github_repo": "theqio/meshkit",
-  "changelog": "新增未封装接口动态自发现与通用安全调用机制（meshkit_discover_api / meshkit_call_api / GET /api/ai/routes，实时检索 197 个 HTTP 路由、109 个 Mechanical 底层 OPS 与本地源码定位路径，双端插件手册同步升级）；修复重命名分组页改用 /api/instances 准确检测并一键自动连接 Mechanical 实例；包含 v2.3.0 全部功能（模型体检「③ 分组命名」SpaceClaim Groups 逐面 3D 拾取与全实体完整混合渲染、全站 3D 交互升级、诊断提速 6 倍、接触智能诊断中文乱码自动还原）。"
+  "changelog": "优化集装箱 Mechanical 自动分组与预置经验记忆库：将两侧壁中段 5mm 夹板（侧端盖2/4）与 3mm 侧端盖/百叶门框合并为统一分组「侧壁板与百叶门框_3-5mm」（17体，Sweep 15mm，向下兼容旧前缀）；同时包含 v2.3.1 全部特性（全站 197 路由 + 109 Mechanical 底层 OPS 动态自发现与通用调用、模型体检「③ 分组命名」SpaceClaim Groups 逐面 3D 拾取与全实体混合引擎、重命名分组实例自动连接修复与接触智能诊断中文乱码还原）。"
 }
